@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import copy
 import datetime as dt
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -131,6 +132,73 @@ def file_key_wrap_request() -> dict[str, object]:
 
 
 class AwsKeyAdapterTests(unittest.TestCase):
+    def recovery_adapter(self, item=None):
+        order = []
+        dynamo = FakeDynamo(order)
+        envelope = VECTOR["envelope"]
+        original = base64.b64decode(envelope["wrapped_identity"])
+        source_digest = hashlib.sha256(original).hexdigest()
+        context_digest = hashlib.sha256(json.dumps(
+            VECTOR["kms_encryption_context"], sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        record = {
+            "source_wrapped_sha256": {"S": source_digest},
+            "context_sha256": {"S": context_digest},
+            "destination_key_arn": {"S": "new-key"},
+            "replacement_wrapped_base64": {
+                "S": base64.b64encode(b"replacement-ciphertext").decode()
+            },
+        }
+        def lookup(**kwargs):
+            order.append("lookup")
+            self.assertEqual(kwargs, {
+                "TableName": "rewraps",
+                "Key": {"source_wrapped_sha256": {"S": source_digest}},
+                "ConsistentRead": True,
+            })
+            return {} if item == "absent" else {"Item": record if item is None else item}
+        dynamo.get_item = lookup
+        kms = FakeKms(order)
+        adapter = AwsRootKeyAdapter(
+            kms_client=kms, dynamodb_client=dynamo, kms_key_id="new-key",
+            table_name="consumed", adapter_name="aws-kms-v1",
+            rewrap_table_name="rewraps",
+        )
+        return adapter, kms, order, record
+
+    def test_recovery_preserves_binding_and_consumes_before_lookup(self):
+        adapter, kms, order, _ = self.recovery_adapter()
+        request = unwrap_request()
+        original = copy.deepcopy(request)
+        adapter.unwrap(request, now=NOW)
+        self.assertEqual(order, ["consume", "lookup", "decrypt"])
+        self.assertEqual(request, original)
+        self.assertEqual(kms.decrypt_calls[0]["CiphertextBlob"], b"replacement-ciphertext")
+        self.assertEqual(kms.decrypt_calls[0]["EncryptionContext"], VECTOR["kms_encryption_context"])
+        with self.assertRaises(AwsAdapterError):
+            adapter.unwrap(request, now=NOW)
+        self.assertEqual(order, ["consume", "lookup", "decrypt", "consume"])
+
+    def test_new_envelopes_use_original_bytes_when_no_rewrap_exists(self):
+        adapter, kms, order, _ = self.recovery_adapter("absent")
+        adapter.unwrap(unwrap_request(), now=NOW)
+        self.assertEqual(order, ["consume", "lookup", "decrypt"])
+        self.assertEqual(kms.decrypt_calls[0]["CiphertextBlob"], base64.b64decode(
+            VECTOR["envelope"]["wrapped_identity"]
+        ))
+
+    def test_recovery_rejects_wrong_context_key_and_malformed_records(self):
+        for field in ("context_sha256", "destination_key_arn", "source_wrapped_sha256",
+                      "replacement_wrapped_base64"):
+            with self.subTest(field=field):
+                _, _, _, record = self.recovery_adapter()
+                record[field] = {"S": "wrong"}
+                adapter, kms, order, _ = self.recovery_adapter(record)
+                with self.assertRaises(AwsAdapterError):
+                    adapter.unwrap(unwrap_request(), now=NOW)
+                self.assertEqual(kms.decrypt_calls, [])
+                self.assertEqual(order, ["consume", "lookup"])
+
     def adapter(
         self,
         *,

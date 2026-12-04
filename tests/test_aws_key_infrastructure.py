@@ -25,6 +25,7 @@ class AwsKeyInfrastructureTests(unittest.TestCase):
             "ArchiveIdentityKey",
             "ArchiveIdentityKeyAlias",
             "CapabilityConsumption",
+            "ArchiveKeyRewraps",
             "WrapRole",
             "MigrationWrapRole",
             "UnwrapFunctionRole",
@@ -67,6 +68,22 @@ class AwsKeyInfrastructureTests(unittest.TestCase):
         self.assertIn("KeyType: HASH", table)
         self.assertIn("AttributeName: expires_at_epoch", table)
         self.assertIn("Enabled: true", table)
+
+    def test_archive_key_survives_stack_deletion_and_replacement(self) -> None:
+        key = _section(self.template, "  ArchiveIdentityKey:\n", "  ArchiveIdentityKeyAlias:\n")
+        self.assertIn("    DeletionPolicy: Retain\n", key)
+        self.assertIn("    UpdateReplacePolicy: Retain\n", key)
+
+    def test_rewrap_registry_is_retained_and_runtime_can_only_read_it(self) -> None:
+        table = _section(self.template, "  ArchiveKeyRewraps:\n", "  WrapRole:\n")
+        self.assertIn("DeletionPolicy: Retain", table)
+        self.assertIn("UpdateReplacePolicy: Retain", table)
+        self.assertIn("AttributeName: source_wrapped_sha256", table)
+        role = _section(self.template, "  UnwrapFunctionRole:\n", "  UnwrapFunction:\n")
+        self.assertIn("Action: dynamodb:GetItem\n                Resource: !GetAtt ArchiveKeyRewraps.Arn", role)
+        self.assertNotIn("Action: dynamodb:PutItem\n                Resource: !GetAtt ArchiveKeyRewraps.Arn", role)
+        function = _section(self.template, "  UnwrapFunction:\n", "  ReplayInvokerRole:\n")
+        self.assertIn("LEAN_EVAL_REWRAP_TABLE: !Ref ArchiveKeyRewraps", function)
 
     def test_wrap_role_has_only_encrypt_and_exact_oidc_subject(self) -> None:
         role = _section(self.template, "  WrapRole:\n", "  MigrationWrapRole:\n")

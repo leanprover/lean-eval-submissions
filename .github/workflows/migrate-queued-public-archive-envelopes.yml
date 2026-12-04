@@ -288,7 +288,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$AWS_WRAP_ROLE_ARN" = \
-            arn:aws:iam::161072922960:role/lean-eval-archive-migration-wrap-production
+            arn:aws:iam::191224341357:role/lean-eval-archive-migration-wrap-production
 
       - name: Assume only the production Encrypt role
         if: inputs.apply == true

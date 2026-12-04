@@ -10,7 +10,7 @@ readonly REPOSITORY=leanprover/lean-eval-submissions
 readonly ENVIRONMENT=archive-migration-production
 readonly SECRET_NAME=LEGACY_ARCHIVE_IDENTITY
 readonly EXPECTED_FINGERPRINT='SHA256:4unwBywJxfq9LsOjygB+/NRHaXdBhvxKP+a3EEpqjoE'
-readonly EXPECTED_MIGRATION_ROLE_ARN='arn:aws:iam::161072922960:role/lean-eval-archive-migration-wrap-production'
+readonly EXPECTED_MIGRATION_ROLE_ARN='arn:aws:iam::191224341357:role/lean-eval-archive-migration-wrap-production'
 
 upload_fd=
 upload_started=false

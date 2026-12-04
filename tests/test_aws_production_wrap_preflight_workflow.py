@@ -38,7 +38,7 @@ class AwsProductionWrapPreflightWorkflowTests(unittest.TestCase):
         self.assertIn("configured=false", guard)
         self.assertIn('test "$CONFIGURED_ROLE_ARN" = "$EXPECTED_ROLE_ARN"', guard)
         self.assertIn(
-            "arn:aws:iam::161072922960:role/lean-eval-archive-wrap-production",
+            "arn:aws:iam::191224341357:role/lean-eval-archive-wrap-production",
             guard,
         )
         self.assertEqual(
@@ -52,14 +52,14 @@ class AwsProductionWrapPreflightWorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.", self.text)
         self.assertNotIn("AWS_ACCESS_KEY_ID: ${{", self.text)
         self.assertIn(
-            "arn:aws:kms:us-east-1:161072922960:key/"
-            "219904f9-4952-400f-b60a-6f027c4d070b",
+            "arn:aws:kms:us-east-1:191224341357:key/"
+            "94846470-932c-4bd8-bd27-067dba4b125f",
             self.text,
         )
         actions = re.findall(r"uses:\s+[^@\s]+@([^\s]+)", self.text)
         self.assertEqual(len(actions), 1)
         self.assertTrue(all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in actions))
-        self.assertIn("allowed-account-ids: 161072922960", self.text)
+        self.assertIn("allowed-account-ids: 191224341357", self.text)
         self.assertIn("retry-max-attempts: 4", self.text)
         self.assertIn("output-credentials: false", self.text)
         self.assertIn("output-env-credentials: true", self.text)

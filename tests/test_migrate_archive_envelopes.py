@@ -236,7 +236,7 @@ class ArchiveEnvelopeMigrationTests(unittest.TestCase):
         self.assertIn("secrets.LEGACY_ARCHIVE_IDENTITY", workflow)
         self.assertIn("vars.AWS_WRAP_ROLE_ARN", workflow)
         self.assertIn(
-            "arn:aws:iam::161072922960:role/"
+            "arn:aws:iam::191224341357:role/"
             "lean-eval-archive-migration-wrap-production",
             workflow,
         )
@@ -279,7 +279,7 @@ class ArchiveEnvelopeMigrationTests(unittest.TestCase):
         self.assertIn("AWS_WRAP_ROLE_ARN: ${{ vars.AWS_WRAP_ROLE_ARN }}", exact_role)
         self.assertIn(
             'test "$AWS_WRAP_ROLE_ARN" = \\\n'
-            "            arn:aws:iam::161072922960:role/"
+            "            arn:aws:iam::191224341357:role/"
             "lean-eval-archive-migration-wrap-production",
             exact_role,
         )
