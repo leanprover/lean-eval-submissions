@@ -58,9 +58,9 @@ class CustodianLegacyArchiveIdentityTests(unittest.TestCase):
             fi
             if [[ "$1" == api && "$2" == */variables/AWS_WRAP_ROLE_ARN ]]; then
               if [[ -s "$FAKE_GH_ROLE_MISMATCH" ]]; then
-                printf 'AWS_WRAP_ROLE_ARN=arn:aws:iam::161072922960:role/wrong\\n'
+                printf 'AWS_WRAP_ROLE_ARN=arn:aws:iam::191224341357:role/wrong\\n'
               else
-                printf 'AWS_WRAP_ROLE_ARN=arn:aws:iam::161072922960:role/lean-eval-archive-migration-wrap-production\\n'
+                printf 'AWS_WRAP_ROLE_ARN=arn:aws:iam::191224341357:role/lean-eval-archive-migration-wrap-production\\n'
               fi
               exit 0
             fi

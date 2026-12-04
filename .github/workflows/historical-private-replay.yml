@@ -114,7 +114,7 @@ jobs:
             fi
           fi
           test "$AWS_REPLAY_ROLE" = \
-            arn:aws:iam::161072922960:role/lean-eval-replay-unwrap-invoker-production
+            arn:aws:iam::191224341357:role/lean-eval-replay-unwrap-invoker-production
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

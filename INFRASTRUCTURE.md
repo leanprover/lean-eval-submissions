@@ -362,6 +362,13 @@ authorization and their exact rollback before applying them.
 
 ## AWS archive-key boundary
 
+The December replacement account and verified archive-key recovery are recorded
+in [AWS account recovery](docs/aws-account-recovery.md). Both replacement
+stacks and the production recovery registry are deployed in `191224341357`.
+The table below records the previous account; GitHub selector cutover and
+application enablement must be qualified separately. Do not remove the old
+resources based on replacement provisioning alone.
+
 AWS supplies archive key custody and one-use unwrap, not evaluation compute.
 
 | Field | Value |

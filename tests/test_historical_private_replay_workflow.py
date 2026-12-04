@@ -831,7 +831,7 @@ class HistoricalPrivateReplayWorkflowTests(unittest.TestCase):
             "Validate protected checkouts and identify one running attempt",
         )
         self.assertIn(
-            "arn:aws:iam::161072922960:role/lean-eval-replay-unwrap-invoker-production",
+            "arn:aws:iam::191224341357:role/lean-eval-replay-unwrap-invoker-production",
             preflight,
         )
         self.assertIn("capability.max_uses", WORKFLOW)

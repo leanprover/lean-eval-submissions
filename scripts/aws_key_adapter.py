@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -277,6 +278,7 @@ class AwsRootKeyAdapter:
         kms_key_id: str,
         table_name: str,
         adapter_name: str,
+        rewrap_table_name: str | None = None,
     ) -> None:
         if not isinstance(kms_key_id, str) or not kms_key_id:
             raise AwsAdapterError("KMS key ID is required")
@@ -285,6 +287,46 @@ class AwsRootKeyAdapter:
         self.store = DynamoOneUseStore(dynamodb_client, table_name)
         self.kms_key_id = kms_key_id
         self.adapter_name = adapter_name
+        self.dynamodb = dynamodb_client
+        self.rewrap_table_name = rewrap_table_name
+
+    def _resolve_rewrapped_ciphertext(
+        self, ciphertext: bytes, context: dict[str, str]
+    ) -> bytes:
+        """Resolve an operator-verified rewrap without rewriting an archive."""
+        if not self.rewrap_table_name:
+            return ciphertext
+        source_digest = hashlib.sha256(ciphertext).hexdigest()
+        response = self.dynamodb.get_item(
+            TableName=self.rewrap_table_name,
+            Key={"source_wrapped_sha256": {"S": source_digest}},
+            ConsistentRead=True,
+        )
+        if not isinstance(response, dict):
+            raise AwsAdapterError("archive-key rewrap lookup returned invalid data")
+        item = response.get("Item")
+        if item is None:
+            return ciphertext
+        context_digest = hashlib.sha256(
+            json.dumps(context, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        if (
+            not isinstance(item, dict)
+            or set(item) != {
+                "source_wrapped_sha256", "context_sha256",
+                "destination_key_arn", "replacement_wrapped_base64",
+            }
+            or item.get("source_wrapped_sha256") != {"S": source_digest}
+            or item.get("context_sha256") != {"S": context_digest}
+            or item.get("destination_key_arn") != {"S": self.kms_key_id}
+        ):
+            raise AwsAdapterError("archive-key rewrap binding is invalid")
+        replacement = item["replacement_wrapped_base64"]
+        if not isinstance(replacement, dict) or set(replacement) != {"S"}:
+            raise AwsAdapterError("archive-key rewrap ciphertext is invalid")
+        return _canonical_base64(
+            replacement["S"], "rewrapped ciphertext", MAX_KMS_BLOB_BYTES
+        )
 
     def wrap(self, value: Any) -> dict[str, Any]:
         request, key_material = validate_wrap_request(
@@ -338,10 +380,12 @@ class AwsRootKeyAdapter:
             f"envelope.{wrapped_field}",
             MAX_KMS_BLOB_BYTES,
         )
+        context = kms_encryption_context(envelope)
+        ciphertext = self._resolve_rewrapped_ciphertext(ciphertext, context)
         response = self.kms.decrypt(
             KeyId=self.kms_key_id,
             CiphertextBlob=ciphertext,
-            EncryptionContext=kms_encryption_context(envelope),
+            EncryptionContext=context,
             EncryptionAlgorithm="SYMMETRIC_DEFAULT",
         )
         plaintext = response.get("Plaintext") if isinstance(response, dict) else None
@@ -388,6 +432,7 @@ def handle_unwrap_event(
     table_name: str,
     adapter_name: str,
     now: dt.datetime,
+    rewrap_table_name: str | None = None,
 ) -> dict[str, Any]:
     adapter = AwsRootKeyAdapter(
         kms_client=kms_client,
@@ -395,6 +440,7 @@ def handle_unwrap_event(
         kms_key_id=kms_key_id,
         table_name=table_name,
         adapter_name=adapter_name,
+        rewrap_table_name=rewrap_table_name,
     )
     return adapter.unwrap(event, now=now)
 
@@ -410,6 +456,7 @@ def lambda_handler(event: Any, _context: Any) -> dict[str, Any]:
         kms_key_id=os.environ["LEAN_EVAL_KMS_KEY_ID"],
         table_name=os.environ["LEAN_EVAL_CAPABILITY_TABLE"],
         adapter_name=os.environ.get("LEAN_EVAL_ADAPTER_NAME", "aws-kms-v1"),
+        rewrap_table_name=os.environ.get("LEAN_EVAL_REWRAP_TABLE"),
         now=dt.datetime.now(dt.timezone.utc),
     )
 

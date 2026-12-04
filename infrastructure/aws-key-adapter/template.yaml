@@ -26,6 +26,8 @@ Conditions:
 Resources:
   ArchiveIdentityKey:
     Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Metadata:
       SamResourceId: ArchiveIdentityKey
     Properties:
@@ -67,6 +69,24 @@ Resources:
       TimeToLiveSpecification:
         AttributeName: expires_at_epoch
         Enabled: true
+
+  ArchiveKeyRewraps:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      SamResourceId: ArchiveKeyRewraps
+    Properties:
+      TableName: !Sub lean-eval-archive-key-rewraps-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: source_wrapped_sha256
+          AttributeType: S
+      KeySchema:
+        - AttributeName: source_wrapped_sha256
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
 
   WrapRole:
     Type: AWS::IAM::Role
@@ -188,6 +208,9 @@ Resources:
                 Action: dynamodb:PutItem
                 Resource: !GetAtt CapabilityConsumption.Arn
               - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt ArchiveKeyRewraps.Arn
+              - Effect: Allow
                 Action: kms:Decrypt
                 Resource: !GetAtt ArchiveIdentityKey.Arn
                 Condition:
@@ -253,6 +276,7 @@ Resources:
         Variables:
           LEAN_EVAL_KMS_KEY_ID: !GetAtt ArchiveIdentityKey.Arn
           LEAN_EVAL_CAPABILITY_TABLE: !Ref CapabilityConsumption
+          LEAN_EVAL_REWRAP_TABLE: !Ref ArchiveKeyRewraps
           LEAN_EVAL_ADAPTER_NAME: aws-kms-v1
 
   ReplayInvokerRole:

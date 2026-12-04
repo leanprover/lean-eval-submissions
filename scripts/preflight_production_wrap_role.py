@@ -10,12 +10,12 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-ACCOUNT = "161072922960"
+ACCOUNT = "191224341357"
 REGION = "us-east-1"
 STACK = "lean-eval-key-adapter-production"
 ROLE_NAME = "lean-eval-archive-wrap-production"
 ROLE_ARN = f"arn:aws:iam::{ACCOUNT}:role/{ROLE_NAME}"
-KEY_ARN = f"arn:aws:kms:{REGION}:{ACCOUNT}:key/219904f9-4952-400f-b60a-6f027c4d070b"
+KEY_ARN = f"arn:aws:kms:{REGION}:{ACCOUNT}:key/94846470-932c-4bd8-bd27-067dba4b125f"
 KEY_ALIAS = "alias/lean-eval-archive-identities-production"
 OIDC_PROVIDER_ARN = (
     f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"

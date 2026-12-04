@@ -13,6 +13,14 @@ handoff, not a new permission gate.
 
 ## 1. Create the account
 
+The current replacement is the dedicated organization member account
+`191224341357`, with contact `kim+lean-eval-2026@lean-fro.org`. Its temporary
+administrator profile is `lean-eval-2026`, which assumes the member role through
+the management-account profile. See [account recovery](aws-account-recovery.md)
+for the old account, archive-key preservation, and cutover qualification.
+
+For the original standalone-account bootstrap only:
+
 Create a new AWS account used only for Lean Eval archive identities. Record its
 account ID, root/contact email, billing owner, and administrator in
 `INFRASTRUCTURE.md`; never record a password, recovery code, or token. Enable
@@ -256,7 +264,7 @@ set -euo pipefail
 
 LEAN_EVAL_SUBMISSIONS=leanprover/lean-eval-submissions
 LEAN_EVAL_ARCHIVE_ENVIRONMENT=archive-production
-LEAN_EVAL_WRAP_ROLE_ARN=arn:aws:iam::161072922960:role/lean-eval-archive-wrap-production
+LEAN_EVAL_WRAP_ROLE_ARN=arn:aws:iam::191224341357:role/lean-eval-archive-wrap-production
 
 gh api \
   repos/$LEAN_EVAL_SUBMISSIONS/actions/oidc/customization/sub \
@@ -356,13 +364,13 @@ The exact connected variable is:
 Repository:  leanprover/lean-eval-submissions
 Environment: archive-production
 Variable:    AWS_WRAP_ROLE_ARN
-Value:       arn:aws:iam::161072922960:role/lean-eval-archive-wrap-production
+Value:       arn:aws:iam::191224341357:role/lean-eval-archive-wrap-production
 ```
 
 The role trust must name exactly
 `repo:leanprover/lean-eval-submissions:environment:archive-production`; its
 workload policy must contain only `kms:Encrypt` on production key
-`219904f9-4952-400f-b60a-6f027c4d070b`, conditioned on the five exact
+`94846470-932c-4bd8-bd27-067dba4b125f`, conditioned on the five exact
 `lean-eval-archive-key-v1` encryption-context keys. It must not contain
 `kms:Decrypt`, Lambda, DynamoDB, IAM, GitHub, State, replay, or release
 authority.

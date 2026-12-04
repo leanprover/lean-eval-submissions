@@ -33,7 +33,7 @@ jobs:
         id: configuration
         env:
           CONFIGURED_ROLE_ARN: ${{ vars.AWS_WRAP_ROLE_ARN }}
-          EXPECTED_ROLE_ARN: arn:aws:iam::161072922960:role/lean-eval-archive-wrap-production
+          EXPECTED_ROLE_ARN: arn:aws:iam::191224341357:role/lean-eval-archive-wrap-production
         run: |
           set -euo pipefail
           if [ -z "$CONFIGURED_ROLE_ARN" ]; then
@@ -55,7 +55,7 @@ jobs:
           role-duration-seconds: 900
           role-session-name: lean-eval-archive-production-preflight
           retry-max-attempts: 4
-          allowed-account-ids: 161072922960
+          allowed-account-ids: 191224341357
           output-credentials: false
           output-env-credentials: true
           unset-current-credentials: true
@@ -64,7 +64,7 @@ jobs:
       - name: Encrypt one synthetic key and require decrypt denial
         if: steps.configuration.outputs.configured == 'true'
         env:
-          EXPECTED_KMS_KEY_ARN: arn:aws:kms:us-east-1:161072922960:key/219904f9-4952-400f-b60a-6f027c4d070b
+          EXPECTED_KMS_KEY_ARN: arn:aws:kms:us-east-1:191224341357:key/94846470-932c-4bd8-bd27-067dba4b125f
         run: |
           set -euo pipefail
           unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
