@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -79,6 +80,39 @@ class RetryTests(unittest.TestCase):
             )
             self.assertEqual(code, 75)
             self.assertEqual(json.loads(report.read_text())['resource_reason'], 'evaluation_timeout')
+
+    def test_oom_kill_stops_the_whole_evaluation_instead_of_waiting(self) -> None:
+        # Lake comparator keeps running the Lean kernel after NanoDa is
+        # OOM-killed. The first new cgroup OOM kill must end the attempt,
+        # including descendants that hold the output pipe open.
+        counts = iter([0])
+
+        def oom_count() -> int:
+            return next(counts, 1)
+
+        child = ('import subprocess, sys, time; '
+                 'subprocess.Popen(["sleep", "120"]); print("started", flush=True); '
+                 'time.sleep(120)')
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'oom.json'
+            started = time.monotonic()
+            with patch.object(run_with_resource_report, 'oom_count', side_effect=oom_count):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', child], report, timeout_seconds=600,
+                    oom_poll_seconds=0.1,
+                )
+            self.assertLess(time.monotonic() - started, 30)
+            self.assertEqual(code, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'out_of_memory')
+
+    def test_oom_watchdog_without_deadline_and_quiet_cgroup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'ok.json'
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', 'pass'], report, oom_poll_seconds=0.05)
+            self.assertEqual(code, 0)
+            self.assertIsNone(json.loads(report.read_text())['resource_reason'])
 
     def test_preflight_and_heartbeat_failures_do_not_buy_more_ram(self) -> None:
         preflight = {'conclusion': 'failure', 'steps': [
