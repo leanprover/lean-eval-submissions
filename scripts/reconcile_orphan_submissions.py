@@ -10,8 +10,12 @@ import subprocess
 import sys
 
 ORPHAN_THRESHOLD = dt.timedelta(hours=7)
-BOT_AUTHORS = {"github-actions[bot]", "lean-eval-bot[bot]"}
+# `gh issue list --json comments` reports GraphQL logins, which omit the
+# `[bot]` suffix that the REST API shows; accept both spellings.
+BOT_LOGINS = {"github-actions", "lean-eval-bot"}
 SUBMISSION_WORKFLOW = "submission.yml"
+# Issue runs start seconds after the issue exists; allow for clock skew.
+RUN_CREATION_SLACK = dt.timedelta(minutes=5)
 
 
 def gh(args: list[str]) -> str:
@@ -24,30 +28,47 @@ def gh_json(args: list[str]):
     return json.loads(gh(args))
 
 
+def gh_json_lines(args: list[str]) -> list:
+    return [json.loads(line) for line in gh(args).splitlines() if line.strip()]
+
+
 def parse_iso(value: str) -> dt.datetime:
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def find_run_for_issue(repo: str, issue_title: str) -> dict | None:
-    """Best-effort fuzzy match: latest submission-workflow run on `issues`
-    event whose display_title equals the issue title."""
-    runs = gh_json(
+def is_bot(login: str) -> bool:
+    return login.removesuffix("[bot]") in BOT_LOGINS
+
+
+def issue_run_candidates(repo: str, title: str, created: dt.datetime) -> list[dict]:
+    """Every `issues`-event Submission run that could belong to this issue.
+
+    The REST run object does not name its issue, and submission issues often
+    share a title (the bare `[submission]` issue-form default), so a title can
+    match several issues' runs. Callers must treat the result as a set of
+    candidates, never as the issue's own run, unless exactly one matches.
+    Filtering on event and creation time on the server keeps a burst of
+    newer server-dispatched runs from pushing the issue's run out of view.
+    """
+    since = (created - RUN_CREATION_SLACK).strftime("%Y-%m-%dT%H:%M:%SZ")
+    runs = gh_json_lines(
         [
             "api",
-            f"repos/{repo}/actions/workflows/{SUBMISSION_WORKFLOW}/runs",
-            "--jq",
-            "[.workflow_runs[] | select(.event == \"issues\") "
-            "| {id, display_title, html_url, status}]",
             "-X",
             "GET",
-            "-F",
-            "per_page=50",
+            f"repos/{repo}/actions/workflows/{SUBMISSION_WORKFLOW}/runs",
+            "-f",
+            "event=issues",
+            "-f",
+            f"created=>={since}",
+            "-f",
+            "per_page=100",
+            "--paginate",
+            "--jq",
+            ".workflow_runs[] | {id, display_title, html_url, status}",
         ]
     )
-    for run in runs:
-        if run["display_title"] == issue_title:
-            return run
-    return None
+    return [run for run in runs if run.get("display_title") == title]
 
 
 # Run statuses that mean evaluation may still be alive, so the issue is not
@@ -83,26 +104,35 @@ def main() -> int:
         if now - created < ORPHAN_THRESHOLD:
             continue
         has_bot_comment = any(
-            c["author"]["login"] in BOT_AUTHORS for c in issue["comments"]
+            is_bot(c["author"]["login"]) for c in issue["comments"]
         )
         if has_bot_comment:
             continue
 
-        run = find_run_for_issue(repo, issue["title"])
-        if run and run.get("status") in LIVE_RUN_STATUSES:
-            # Evaluation is still queued or running (long proof that started
-            # late); leave the issue open for the workflow to report on.
+        runs = issue_run_candidates(repo, issue["title"], created)
+        live = [run for run in runs if run.get("status") in LIVE_RUN_STATUSES]
+        if live:
+            # A run that may be this issue's is still queued or running (for
+            # example a 24h larger-runner retry). Ambiguity keeps the issue
+            # open: closing live work is worse than closing an orphan late.
             print(
-                f"skipping #{number}: run still {run['status']!r}",
+                f"skipping #{number}: {len(live)} candidate run(s) still live",
                 file=sys.stderr,
             )
             continue
-        if run:
-            run_line = f"Most recent workflow run: {run['html_url']}."
+        workflow_url = (
+            f"{server_url}/{repo}/actions/workflows/{SUBMISSION_WORKFLOW}"
+        )
+        if len(runs) == 1:
+            run_line = f"Workflow run: {runs[0]['html_url']}."
+        elif runs:
+            run_line = (
+                f"{len(runs)} finished workflow runs share this issue's title; "
+                f"see {workflow_url}."
+            )
         else:
             run_line = (
-                f"No matching workflow run was found in the recent history "
-                f"({server_url}/{repo}/actions/workflows/{SUBMISSION_WORKFLOW})."
+                f"No matching workflow run was found ({workflow_url})."
             )
 
         body = (

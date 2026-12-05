@@ -8,7 +8,9 @@
 #   - the `notify` job itself failed
 #
 # The reconciler skips queued/running workflows even past the 7h threshold,
-# including submissions that escalate to a 24h larger-runner attempt.
+# including submissions that escalate to a 24h larger-runner attempt. Runs do
+# not name their issue and many issues share the `[submission]` title, so any
+# live run with the same title created after the issue keeps it open.
 name: Submission reconciler
 
 on:
