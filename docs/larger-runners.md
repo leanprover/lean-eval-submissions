@@ -45,6 +45,11 @@ That outcome is an evaluation failure (`large_runner_allowlist_required`),
 not a rejected proof. It never advances the leaderboard. After approval the
 submitter resubmits; adding a username does not resurrect completed runs.
 
+The first new cgroup OOM kill ends an attempt at once instead of letting it
+continue. Lake comparator runs every configured kernel even after one fails,
+so a NanoDa OOM kill would otherwise be followed by a full Lean kernel check
+that cannot change the failed verdict.
+
 Retry signals include an increased cgroup OOM-kill count, allocation-failure
 diagnostics, unexpected process/runner kills, and an evaluation job timeout.
 A separate trusted GitHub runner makes the decision, so losing the first
