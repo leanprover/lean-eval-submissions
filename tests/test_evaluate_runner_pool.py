@@ -6,9 +6,12 @@ use exactly the expressions it renders.
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -24,6 +27,101 @@ WATCHDOG = (ROOT / ".github/workflows/evaluation-runner-watchdog.yml").read_text
 def job(text: str, name: str) -> str:
     body = text.split(f"\n  {name}:\n", 1)[1]
     return re.split(r"(?m)^  [a-z_]+:$", body, maxsplit=1)[0]
+
+
+def step_script(text: str, name: str) -> str:
+    """The `run: |` body of a workflow step, dedented."""
+    step = text.split(f"      - name: {name}\n", 1)[1]
+    lines = step.split("        run: |\n", 1)[1].splitlines()
+    body = []
+    for line in lines:
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        body.append(line[10:])
+    return "\n".join(body) + "\n"
+
+
+def run_step(name: str, env: dict[str, str]) -> tuple[int, dict[str, str], str]:
+    with tempfile.TemporaryDirectory() as directory:
+        output = pathlib.Path(directory) / "output"
+        output.touch()
+        result = subprocess.run(
+            ["bash", "-e", "-c", step_script(ATTEMPT, name)], capture_output=True, text=True,
+            env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output),
+                 "GITHUB_RUN_ATTEMPT": "1", **env})
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines() if "=" in line)
+        return result.returncode, values, result.stdout + result.stderr
+
+
+class RecordAttemptOutcomeTests(unittest.TestCase):
+    """The Record step classifies BAIF failures before any evaluation verdict."""
+
+    def record(self, events: tuple[int, int] | None = None, **env: str) -> dict[str, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            memory = pathlib.Path(directory) / "memory.events"
+            if events is not None:
+                memory.write_text(f"low 0\nhigh 0\nmax 0\noom {events[0]}\noom_kill {events[1]}\n")
+            base = {"STATUS": "failure", "RUNNER_OUTCOME": "success", "RUNNER_POOL": "baif",
+                    "MEMORY_EVENTS": str(memory), "OOM_BEFORE": "0", "OOM_KILL_BEFORE": "0",
+                    "SANDBOX_OUTCOMES": "success success success", "EVALUATION_OUTCOME": "skipped",
+                    "REPORT": str(pathlib.Path(directory) / "resource-report.json")}
+            code, values, log = run_step("Record attempt outcome", {**base, **env})
+            self.assertEqual(code, 0, log)
+            return values
+
+    def test_a_host_memory_kill_during_setup_is_infrastructure(self) -> None:
+        # build_benchmark_root.py or a cache unpack killed by slice pressure:
+        # the evaluation step never ran and wrote no report.
+        self.assertEqual(self.record((0, 1))["infrastructure_failure"], "true")
+
+    def test_the_slots_own_limit_and_ordinary_setup_failures_are_not(self) -> None:
+        self.assertEqual(self.record((1, 1))["infrastructure_failure"], "false")
+        self.assertEqual(self.record((0, 0))["infrastructure_failure"], "false")
+        # Unreadable counters never invent an infrastructure failure.
+        self.assertEqual(self.record(None)["infrastructure_failure"], "false")
+
+    def test_a_successful_job_is_never_infrastructure(self) -> None:
+        values = self.record((0, 1), STATUS="success", EVALUATION_OUTCOME="success")
+        self.assertEqual((values["succeeded"], values["infrastructure_failure"]), ("true", "false"))
+
+    def test_failed_sandbox_setup_on_baif_is_infrastructure(self) -> None:
+        for outcomes in ("failure skipped skipped", "success failure skipped", "success success failure"):
+            self.assertEqual(self.record((0, 0), SANDBOX_OUTCOMES=outcomes)["infrastructure_failure"], "true")
+        # Elsewhere the sandbox steps keep their previous meaning.
+        values = self.record((0, 0), RUNNER_POOL="github", SANDBOX_OUTCOMES="success failure skipped")
+        self.assertEqual(values["infrastructure_failure"], "false")
+
+    def test_an_unidentified_runner_is_infrastructure(self) -> None:
+        values = self.record(None, RUNNER_OUTCOME="failure", RUNNER_POOL="")
+        self.assertEqual(values["infrastructure_failure"], "true")
+
+    def test_a_missing_report_after_the_evaluation_ran_is_infrastructure_on_baif_only(self) -> None:
+        self.assertEqual(self.record((0, 0), EVALUATION_OUTCOME="failure")["infrastructure_failure"], "true")
+        self.assertEqual(self.record((0, 0), RUNNER_POOL="namespace",
+                                     EVALUATION_OUTCOME="failure")["infrastructure_failure"], "false")
+
+
+class IdentifyRunnerPoolTests(unittest.TestCase):
+    def identify(self, **env: str) -> tuple[int, dict[str, str], str]:
+        return run_step("Identify runner pool", {"RUNNER_TIER": "standard", **env})
+
+    def test_github_hosted_and_requested_namespace_are_identified(self) -> None:
+        code, values, log = self.identify(RUNNER_ENVIRONMENT="github-hosted", REQUESTED_POOL="baif-degraded")
+        self.assertEqual((code, values["pool"]), (0, "github"), log)
+        code, values, log = self.identify(RUNNER_ENVIRONMENT="self-hosted", REQUESTED_POOL="Namespace")
+        self.assertEqual((code, values["pool"]), (0, "namespace"), log)
+
+    def test_a_self_hosted_runner_without_baif_variables_is_refused(self) -> None:
+        for requested in ("baif", "github", ""):
+            code, values, log = self.identify(RUNNER_ENVIRONMENT="self-hosted", REQUESTED_POOL=requested)
+            self.assertNotEqual(code, 0, requested)
+            self.assertNotIn("pool", values)
+            self.assertIn("without LEAN_EVAL_BAIF_SLOT", log)
+
+    def test_a_baif_slot_without_a_valid_memory_limit_is_refused(self) -> None:
+        code, values, log = self.identify(LEAN_EVAL_BAIF_SLOT="s1", LEAN_EVAL_BAIF_MEMORY_MAX="lots")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("pool", values)
 
 
 class RunnerPoolTableTests(unittest.TestCase):
@@ -94,9 +192,12 @@ class AttemptWorkflowTests(unittest.TestCase):
         bwrap = ATTEMPT.split("      - name: Install bubblewrap for Lake comparator\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn('if [ "$RUNNER_POOL" != baif ]; then\n            sudo apt-get update', bwrap)
         identify = ATTEMPT.split("      - name: Identify runner pool\n", 1)[1].split("\n      - ", 1)[0]
-        # Decided from the runner, not from a variable that can change while queued.
-        self.assertIn('if [ -n "${LEAN_EVAL_BAIF_SLOT:-}" ]; then', identify)
-        self.assertNotIn("vars.", identify)
+        # Decided from the runner, not from a variable that can change while
+        # queued; the variable only confirms that a bare self-hosted runner
+        # was meant to be Namespace.
+        self.assertLess(identify.index('if [ -n "${LEAN_EVAL_BAIF_SLOT:-}" ]; then'),
+                        identify.index("REQUESTED_POOL,,"))
+        self.assertEqual(identify.count("vars."), 1)
 
     def test_bwrap_profile_never_touches_another_tenant(self) -> None:
         script = (ROOT / "scripts/install_bwrap.sh").read_text(encoding="utf-8")
@@ -147,10 +248,15 @@ class SubmissionWorkflowTests(unittest.TestCase):
         self.assertIn('echo "run_attempt=$GITHUB_RUN_ATTEMPT"', ATTEMPT)
         self.assertIn('--workflow-run-attempt "$GITHUB_RUN_ATTEMPT"', ATTEMPT)
 
-    def test_a_baif_evaluation_without_its_report_is_infrastructure(self) -> None:
-        record = ATTEMPT.split("infrastructure_failure=false", 1)[1]
-        self.assertIn('[ "$RUNNER_POOL" = baif ] && [ ! -f "$report" ]', record)
-        self.assertIn('"host_memory_pressure"', record)
+    def test_record_reads_the_snapshot_and_sandbox_steps_it_classifies(self) -> None:
+        record = ATTEMPT.split("      - name: Record attempt outcome\n", 1)[1]
+        for expression in ("steps.runner.outcome", "steps.runner.outputs.memory_events",
+                           "steps.runner.outputs.oom_kill", "steps.bwrap.outcome",
+                           "steps.probe_sandbox.outcome", "steps.probe_env.outcome",
+                           "steps.evaluation.outcome"):
+            self.assertIn(expression, record)
+        for step_id in ("probe_sandbox", "probe_env", "bwrap", "evaluation", "runner"):
+            self.assertIn(f"\n        id: {step_id}\n", ATTEMPT)
 
     def test_pool_lookup_is_case_insensitive_like_github(self) -> None:
         self.assertEqual(pool.labels("BAIF", "large"), pool.labels("baif", "large"))
@@ -177,6 +283,13 @@ class WatchdogWorkflowTests(unittest.TestCase):
 
     def test_manual_dispatch_scans_every_recent_run(self) -> None:
         self.assertIn('if [ "$EVENT_NAME" = workflow_dispatch ]; then full=(--full); fi', WATCHDOG)
+
+    def test_full_scans_leave_a_short_lived_artifact_for_the_next_tick(self) -> None:
+        self.assertIn('--full-scan-marker "$RUNNER_TEMP/watchdog-full-scan/completed-at"', WATCHDOG)
+        upload = WATCHDOG.split("      - name: Record the full scan\n", 1)[1]
+        self.assertIn(f"name: {watchdog.FULL_SCAN_ARTIFACT}", upload)
+        self.assertIn("if-no-files-found: ignore", upload)
+        self.assertIn("retention-days: 1", upload)
 
     def test_admin_app_is_optional_and_repository_scoped(self) -> None:
         mint = WATCHDOG.split("      - name: Mint lean-eval-runner-watchdog installation token\n", 1)[1]

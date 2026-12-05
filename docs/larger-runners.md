@@ -62,7 +62,15 @@ when:
   (`resource_reason: host_memory_pressure`). Reaching its own limit raises
   `oom` and stays a genuine `out_of_memory`, which escalates as before;
 - on a BAIF slot, the evaluation step ended without its resource report (the
-  reporting wrapper itself was killed).
+  reporting wrapper itself was killed);
+- on a BAIF slot, any step (setup such as `build_benchmark_root.py` or the
+  cache unpack included) failed while the job cgroup's `oom_kill` counter grew
+  and its `oom` counter did not, compared with a snapshot taken when the job
+  started;
+- on a BAIF slot, installing bwrap or one of the sandbox probes failed. These
+  run before the submission source is unpacked, so they test the slot;
+- the runner could not be identified: a self-hosted runner without the BAIF
+  slot variables while the pool is not `namespace`.
 
 Later jobs accept evidence only from the run attempt that produced the final
 outcome, so a re-run attempt that uploaded nothing never borrows an older
@@ -86,8 +94,8 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
   the incident issue `[monitor] LeanEval evaluation runner pool`.
 - Standard attempts queued on BAIF that the pool no longer routes there are
   cancelled and their `runner_pool` job re-run, which re-reads the variable.
-  Large attempts wait for BAIF; after 2 hours while no large runner is busy, or
-  20 hours in any case (GitHub drops jobs queued for 24 hours), they are
+  Large attempts wait for BAIF; after 2 hours while the large runner is known
+  not to be busy, or 20 hours in any case (GitHub drops jobs queued for 24 hours), they are
   cancelled and listed for an operator. `off` cancels everything queued on BAIF.
   Every cancel and re-run first re-checks that the run is still at the observed
   attempt and state, and targets the observed job.
@@ -100,10 +108,20 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
   operator: retries exhausted, a tier the pool does not serve, a cancelled large
   attempt, or a run past its 7-day artifact window, which needs a fresh
   dispatch instead. Held runs are reported for 14 days. It closes itself when
-  neither holds.
-- To stay inside the `GITHUB_TOKEN` API budget, completed runs are examined on
-  every tick only for 20 minutes after they change; a full scan runs twice an
-  hour and on manual dispatch, and only a full scan may close the incident.
+  neither holds, and a later incident reopens it rather than opening another.
+  The owner is mentioned when it opens or reopens, at most once every 12
+  hours. Held runs do not page the dispatch-lane alert
+  ([`scripts/alert_dispatch_lane.py`](../scripts/alert_dispatch_lane.py)),
+  which skips runs that stopped at "Hold for infrastructure retry".
+- API budget (`GITHUB_TOKEN` allows about 1000 requests an hour, shared with
+  every Submission run): Actions reads use the App token when the App has
+  Actions: Read. The jobs of an unfinished run are read only if it could be
+  queued on BAIF (the pool is `baif`, or the run's attempt started before the
+  pool last changed). Completed runs are examined on every tick only for 20
+  minutes after they change. A full scan of 14 days runs when the last one is
+  30 minutes old, measured from the short-lived `watchdog-full-scan` artifact
+  each full scan uploads, so late or skipped cron ticks cannot postpone it;
+  manual dispatch always runs one. Only a full scan may close the incident.
 
 Changing the variable and listing runners need the
 `lean-eval-runner-watchdog` App ([CI secrets](ci-secrets.md)). **Configure it

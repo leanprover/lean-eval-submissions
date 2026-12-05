@@ -36,7 +36,8 @@ jobs:
 
       # Optional: listing self-hosted runners needs Administration: read and
       # changing EVALUATE_RUNNER_POOL needs Variables: write, neither of which
-      # GITHUB_TOKEN can hold. Without this App the watchdog still reports,
+      # GITHUB_TOKEN can hold. With Actions: read the App also serves the
+      # watchdog's Actions reads, sparing GITHUB_TOKEN's shared rate limit. Without this App the watchdog still reports,
       # re-runs held attempts and asks an operator to switch the pool.
       - name: Mint lean-eval-runner-watchdog installation token
         id: admin_token
@@ -63,4 +64,18 @@ jobs:
             --repository "$REPOSITORY" \
             --pool "$RUNNER_POOL" \
             --owner @kim-em \
-            --summary "$GITHUB_STEP_SUMMARY"
+            --summary "$GITHUB_STEP_SUMMARY" \
+            --full-scan-marker "$RUNNER_TEMP/watchdog-full-scan/completed-at"
+
+      # The time of the last full scan, read back by the next ticks from the
+      # artifact list (one API call, no extra permission). Cron ticks can be
+      # late or skipped, so elapsed time decides, not the clock minute. A tick
+      # that was not a full scan writes no marker and uploads nothing.
+      - name: Record the full scan
+        # actions/upload-artifact pinned to 043fb46d (= refs/tags/v7.0.1 as of 2026-07-30).
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: watchdog-full-scan
+          path: ${{ runner.temp }}/watchdog-full-scan/completed-at
+          if-no-files-found: ignore
+          retention-days: 1

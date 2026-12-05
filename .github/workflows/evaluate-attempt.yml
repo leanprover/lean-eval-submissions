@@ -114,28 +114,51 @@ jobs:
         # Decided from the runner itself, not from the repository variable,
         # which can change while a job waits in the queue. BAIF slots export
         # LEAN_EVAL_BAIF_SLOT and LEAN_EVAL_BAIF_MEMORY_MAX into every job.
+        # A self-hosted runner is Namespace only while the pool asks for
+        # Namespace; any other unidentified runner fails here, and "Record
+        # attempt outcome" treats that as infrastructure, never a verdict.
         env:
           RUNNER_TIER: ${{ inputs.runner_tier }}
+          REQUESTED_POOL: ${{ vars.EVALUATE_RUNNER_POOL }}
         run: |
           set -euo pipefail
           if [ -n "${LEAN_EVAL_BAIF_SLOT:-}" ]; then
-            memory="${LEAN_EVAL_BAIF_MEMORY_MAX:?BAIF slot without a memory limit}"
+            memory="${LEAN_EVAL_BAIF_MEMORY_MAX:-}"
             if [[ ! "$memory" =~ ^[0-9]+G$ ]]; then
-              echo "unexpected BAIF memory limit" >&2
+              echo "::error::BAIF slot without a valid LEAN_EVAL_BAIF_MEMORY_MAX" >&2
               exit 1
             fi
+            # Snapshot the job cgroup's memory events. A later kill with
+            # oom_kill grown but oom unchanged came from slice or host
+            # pressure, whichever step it hit.
+            cgroup="$(sed -n 's/^0:://p' /proc/self/cgroup)"
+            events="/sys/fs/cgroup${cgroup}/memory.events"
+            oom="$(awk '$1 == "oom" {print $2}' "$events")"
+            oom_kill="$(awk '$1 == "oom_kill" {print $2}' "$events")"
+            if [[ ! "$oom" =~ ^[0-9]+$ || ! "$oom_kill" =~ ^[0-9]+$ ]]; then
+              echo "::error::cannot read the BAIF job cgroup's memory events at $events" >&2
+              exit 1
+            fi
+            {
+              echo "memory_events=$events"
+              echo "oom=$oom"
+              echo "oom_kill=$oom_kill"
+            } >> "$GITHUB_OUTPUT"
             pool=baif
             runner_class="baif-c8a-16c${memory,,}-lake-v1"
           elif [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
             pool=github
             runner_class=github-ubuntu-24.04-4c16g-lake-v1
-          else
+          elif [ "${REQUESTED_POOL,,}" = namespace ]; then
             pool=namespace
             case "$RUNNER_TIER" in
               standard) runner_class=namespace-ubuntu-24.04-amd64-16x32-lake-v1 ;;
               large) runner_class=namespace-ubuntu-24.04-amd64-32x64-lake-v1 ;;
               *) exit 1 ;;
             esac
+          else
+            echo "::error::self-hosted runner without LEAN_EVAL_BAIF_SLOT while EVALUATE_RUNNER_POOL='$REQUESTED_POOL'" >&2
+            exit 1
           fi
           echo "pool=$pool" >> "$GITHUB_OUTPUT"
           echo "runner_class=$runner_class" >> "$GITHUB_OUTPUT"
@@ -374,12 +397,14 @@ jobs:
       # the lean-eval checkout. See leanprover/lean-eval SECURITY.md >
       # "Validations done at submission time".
       - name: Probe sandbox is engaged
+        id: probe_sandbox
         if: steps.configuration.outputs.rejected != 'true'
         env:
           COMPARATOR_BWRAP: ${{ steps.bwrap.outputs.path }}
         run: python lean-eval/scripts/sandbox_engaged_probe.py --require-tools
 
       - name: Probe env-var allowlist
+        id: probe_env
         if: steps.configuration.outputs.rejected != 'true'
         env:
           COMPARATOR_BWRAP: ${{ steps.bwrap.outputs.path }}
@@ -496,8 +521,14 @@ jobs:
         if: always()
         env:
           STATUS: ${{ job.status }}
+          RUNNER_OUTCOME: ${{ steps.runner.outcome }}
           RUNNER_POOL: ${{ steps.runner.outputs.pool }}
+          MEMORY_EVENTS: ${{ steps.runner.outputs.memory_events }}
+          OOM_BEFORE: ${{ steps.runner.outputs.oom }}
+          OOM_KILL_BEFORE: ${{ steps.runner.outputs.oom_kill }}
+          SANDBOX_OUTCOMES: ${{ steps.bwrap.outcome }} ${{ steps.probe_sandbox.outcome }} ${{ steps.probe_env.outcome }}
           EVALUATION_OUTCOME: ${{ steps.evaluation.outcome }}
+          REPORT: /tmp/evaluate-out/resource-report.json
         run: |
           echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [ "$STATUS" = success ]; then
@@ -506,15 +537,41 @@ jobs:
             echo "succeeded=false" >> "$GITHUB_OUTPUT"
           fi
           infrastructure_failure=false
-          report=/tmp/evaluate-out/resource-report.json
-          # On a shared host, an evaluation that ended without its report
-          # means the wrapper itself was killed: never a verdict.
-          if [ "$RUNNER_POOL" = baif ] && [ ! -f "$report" ] &&
-              { [ "$EVALUATION_OUTCOME" = failure ] || [ "$EVALUATION_OUTCOME" = cancelled ]; }; then
+          infrastructure() {
+            echo "::warning::infrastructure failure: $1"
             infrastructure_failure=true
+          }
+          # The runner could not be identified: no verdict from it.
+          if [ "$RUNNER_OUTCOME" = failure ]; then
+            infrastructure "the runner could not be identified"
+          fi
+          if [ "$RUNNER_POOL" = baif ] && [ "$STATUS" != success ]; then
+            # The evaluation ended without its report: the wrapper itself was
+            # killed, so this is never a verdict.
+            if [ ! -f "$REPORT" ] &&
+                { [ "$EVALUATION_OUTCOME" = failure ] || [ "$EVALUATION_OUTCOME" = cancelled ]; }; then
+              infrastructure "the evaluation ended without its resource report"
+            fi
+            # Installing bwrap and the sandbox probes run before any
+            # submission source is unpacked: their failure is the slot's.
+            for outcome in $SANDBOX_OUTCOMES; do
+              if [ "$outcome" = failure ]; then
+                infrastructure "the BAIF sandbox setup or probes failed"
+                break
+              fi
+            done
+            # A memory kill in any step (setup included) without the job
+            # cgroup reaching its own limit came from shared-host pressure.
+            oom="$(awk '$1 == "oom" {print $2}' "$MEMORY_EVENTS" 2>/dev/null || true)"
+            oom_kill="$(awk '$1 == "oom_kill" {print $2}' "$MEMORY_EVENTS" 2>/dev/null || true)"
+            if [[ "$oom" =~ ^[0-9]+$ && "$oom_kill" =~ ^[0-9]+$ && "$OOM_BEFORE" =~ ^[0-9]+$ &&
+                  "$OOM_KILL_BEFORE" =~ ^[0-9]+$ ]] &&
+                (( oom_kill > OOM_KILL_BEFORE && oom == OOM_BEFORE )); then
+              infrastructure "a process was OOM-killed by shared-host memory pressure"
+            fi
           fi
           if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_memory_pressure")' \
-              "$report" 2>/dev/null; then
-            infrastructure_failure=true
+              "$REPORT" 2>/dev/null; then
+            infrastructure "the evaluation was killed by shared-host memory pressure"
           fi
           echo "infrastructure_failure=$infrastructure_failure" >> "$GITHUB_OUTPUT"

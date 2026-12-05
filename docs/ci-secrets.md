@@ -18,7 +18,7 @@ is unrelated to this pipeline.
 | `lean-eval-bot` | GitHub App | `LEAN_EVAL_BOT_CLIENT_ID`, `LEAN_EVAL_BOT_PRIVATE_KEY` | `submission.yml` (fetch); protected `deploy-worker.yml` (broker-secret convergence) |
 | `lean-eval-recorder` | GitHub App | `LEAN_EVAL_RECORDER_CLIENT_ID`, `LEAN_EVAL_RECORDER_PRIVATE_KEY` | `submission.yml` (record) |
 | `lean-eval-archiver` | GitHub App | `LEAN_EVAL_ARCHIVER_CLIENT_ID`, `LEAN_EVAL_ARCHIVER_PRIVATE_KEY` | `submission.yml` (archive) |
-| `lean-eval-runner-watchdog` (optional) | GitHub App | `LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID`, `LEAN_EVAL_RUNNER_WATCHDOG_PRIVATE_KEY`, enabled by variable `RUNNER_WATCHDOG_APP_ENABLED=true` | `evaluation-runner-watchdog.yml` (list self-hosted runners, set `EVALUATE_RUNNER_POOL`) |
+| `lean-eval-runner-watchdog` (optional) | GitHub App | `LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID`, `LEAN_EVAL_RUNNER_WATCHDOG_PRIVATE_KEY`, enabled by variable `RUNNER_WATCHDOG_APP_ENABLED=true` | `evaluation-runner-watchdog.yml` (list self-hosted runners, set `EVALUATE_RUNNER_POOL`, Actions reads) |
 | `LEADERBOARD_WRITE_TOKEN` | Fine-grained PAT | `LEADERBOARD_WRITE_TOKEN` | `submission.yml` (leaderboard redeploy dispatch) |
 | Ruleset `main protection` | Repository Ruleset | (config in this file, applied via API) | branch protection on `main` |
 | Ruleset `Protect staging Results` | Repository Ruleset | (config in this file, applied via API) | branch protection on `staging-results` |
@@ -257,8 +257,12 @@ Lets the evaluation runner-pool watchdog read BAIF runner status and switch
 either permission. Without this App the watchdog reports queue age, re-runs
 held attempts, and asks an operator to change the variable.
 
-- Repository permissions: **Administration: Read** (list self-hosted runners)
-  and **Variables: Read and write**. Nothing else.
+- Repository permissions: **Administration: Read** (list self-hosted runners),
+  **Variables: Read and write**, and **Actions: Read**. Nothing else. Actions:
+  Read lets the watchdog's frequent Actions reads count against the App's own
+  rate limit instead of the `GITHUB_TOKEN` limit that Submission runs share;
+  without it they fall back to `GITHUB_TOKEN`. Cancels and re-runs always use
+  `GITHUB_TOKEN`.
 - Installed on `leanprover/lean-eval-submissions` only; the workflow also
   scopes its token to that repository.
 - Secrets `LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID` and

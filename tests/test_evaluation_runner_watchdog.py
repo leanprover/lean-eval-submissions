@@ -115,10 +115,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ids(plan(NOW, "baif", [queued_run(1, "large", 20 * 60 + 1)], busy_large, True).cancel),
                          [(1, 1, "large")])
         # An idle large runner that has not taken the job in 2 hours is broken.
-        for runners in ([runner("lean-eval-baif-standard")], IDLE, None):
+        for runners in ([runner("lean-eval-baif-standard")], IDLE):
             self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 60)], runners, True).cancel, [])
             self.assertEqual(ids(plan(NOW, "baif", [queued_run(1, "large", 121)], runners, True).cancel),
                              [(1, 1, "large")])
+        # Without runner data the slot may be busy: only the hard limit applies.
+        self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 121)], None, False).cancel, [])
+        self.assertEqual(ids(plan(NOW, "baif", [queued_run(1, "large", 20 * 60 + 1)], None, False).cancel),
+                         [(1, 1, "large")])
         # Degraded mode keeps large attempts queued for BAIF.
         self.assertEqual(plan(NOW, "baif-degraded", [queued_run(1, "large", 30)], None, False).cancel, [])
 
@@ -172,14 +176,17 @@ class PlanTests(unittest.TestCase):
 class FakeGh:
     """Records gh invocations and answers the read-only ones."""
 
-    def __init__(self, responses: dict[str, object]):
+    def __init__(self, responses: dict[str, object], refused_tokens: tuple[str, ...] = ()):
         self.responses = responses
+        self.refused_tokens = refused_tokens
         self.calls: list[list[str]] = []
         self.tokens: list[str | None] = []
 
     def __call__(self, args, check, capture_output, text, env):
         self.calls.append(args[1:])
         self.tokens.append(env.get("GH_TOKEN"))
+        if env.get("GH_TOKEN") in self.refused_tokens and "variables" not in " ".join(args):
+            raise subprocess.CalledProcessError(1, args)
         key = " ".join(args[1:])
         for prefix, value in self.responses.items():
             if key.startswith(prefix):
@@ -190,8 +197,9 @@ class FakeGh:
 
 
 class ExecuteTests(unittest.TestCase):
-    def github(self, responses: dict[str, object]) -> tuple[watchdog.GitHub, FakeGh]:
-        fake = FakeGh(responses)
+    def github(self, responses: dict[str, object],
+               refused_tokens: tuple[str, ...] = ()) -> tuple[watchdog.GitHub, FakeGh]:
+        fake = FakeGh(responses, refused_tokens)
         return watchdog.GitHub(REPOSITORY, "admin-token", runner=fake), fake
 
     def test_reroute_cancels_waits_and_reruns_the_runner_pool_job(self) -> None:
@@ -212,9 +220,11 @@ class ExecuteTests(unittest.TestCase):
                                      "-f", "name=EVALUATE_RUNNER_POOL", "-f", "value=baif-degraded"])
         self.assertEqual(writes[1], ["api", "-X", "POST", f"repos/{REPOSITORY}/actions/runs/7/cancel"])
         self.assertEqual(writes[2], ["api", "-X", "POST", f"repos/{REPOSITORY}/actions/jobs/70/rerun"])
-        # Only the variable read and write use the runner-admin token.
-        self.assertEqual(fake.tokens[:2], ["admin-token", "admin-token"])
-        self.assertNotIn("admin-token", fake.tokens[2:])
+        # Writes use GITHUB_TOKEN (its cancel annotation identifies the
+        # watchdog), except the variable, which only the App can write.
+        for call, token in zip(fake.calls, fake.tokens):
+            if "-X" in call or call[0] == "issue":
+                self.assertEqual(token == "admin-token", "PATCH" in call, call)
         self.assertIn("rerouted standard attempt of 7", outcomes)
         create = next(call for call in fake.calls if call[:2] == ["issue", "create"])
         self.assertIn(watchdog.ISSUE_MARKER, create[-1])
@@ -262,7 +272,7 @@ class ExecuteTests(unittest.TestCase):
         self.assertFalse(any(call[:2] == ["issue", "close"] for call in fake.calls))
 
     def test_incident_records_each_entry_once_and_closes_when_healthy(self) -> None:
-        issue = {"number": 5, "title": watchdog.ISSUE_TITLE,
+        issue = {"number": 5, "title": watchdog.ISSUE_TITLE, "created_at": stamp(60),
                  "body": f"{watchdog.ISSUE_MARKER}\n<!-- operator:9:3 -->\n- old",
                  "user": {"login": watchdog.BOT_LOGIN}}
         github, fake = self.github({
@@ -279,6 +289,72 @@ class ExecuteTests(unittest.TestCase):
         self.assertEqual(watchdog.reconcile_incident(github, watchdog.Plan(pool="baif"), "baif", "@kim-em"),
                          "closed")
         self.assertEqual(fake.calls[-1][:3], ["issue", "close", "5"])
+
+    def test_a_new_incident_reopens_the_last_one_and_mentions_at_most_twice_a_day(self) -> None:
+        closed = {"number": 5, "title": watchdog.ISSUE_TITLE, "created_at": stamp(24 * 60),
+                  "body": f"{watchdog.ISSUE_MARKER}\n@kim-em evaluation runner pool needs attention.\n"
+                          "<!-- operator:9:3 -->\n- old",
+                  "user": {"login": watchdog.BOT_LOGIN}}
+        result = watchdog.Plan(pool="baif", operator=[(9, 3, "standard", "infrastructure retries exhausted"),
+                                                      (10, 1, "standard", "infrastructure retries exhausted")])
+        for comments, mentioned in (([], True),
+                                    ([{"user": {"login": watchdog.BOT_LOGIN}, "created_at": stamp(60),
+                                       "body": "@kim-em The evaluation runner pool needs attention again."}],
+                                     False)):
+            github, fake = self.github({
+                f"api --paginate --slurp repos/{REPOSITORY}/issues?": [[]],
+                f"api repos/{REPOSITORY}/issues?state=closed": [closed],
+                f"api --paginate --slurp repos/{REPOSITORY}/issues/5/comments": [comments],
+            })
+            self.assertEqual(watchdog.reconcile_incident(github, result, "baif", "@kim-em", NOW), "recorded_1")
+            self.assertFalse(any(call[:2] == ["issue", "create"] for call in fake.calls))
+            reopen = next(call for call in fake.calls if call[:2] == ["issue", "reopen"])
+            self.assertEqual(reopen[2], "5")
+            self.assertEqual("@kim-em" in reopen[-1], mentioned)
+            comment = next(call for call in fake.calls if call[:2] == ["issue", "comment"])
+            self.assertIn("<!-- operator:10:1 -->", comment[-1])
+
+    def test_actions_reads_prefer_the_app_and_fall_back_once(self) -> None:
+        github, fake = self.github({f"api repos/{REPOSITORY}/actions/runs/7": {"run_attempt": 1}})
+        github.api(f"repos/{REPOSITORY}/actions/runs/7")
+        self.assertEqual(fake.tokens, ["admin-token"])
+        github, fake = self.github({f"api repos/{REPOSITORY}/actions/runs/7": {"run_attempt": 1}},
+                                   refused_tokens=("admin-token",))
+        github.api(f"repos/{REPOSITORY}/actions/runs/7")
+        github.api(f"repos/{REPOSITORY}/actions/runs/7")
+        # Refused once (no Actions: read), then GITHUB_TOKEN only.
+        self.assertEqual(fake.tokens, ["admin-token", None, None])
+        # The variable still uses the App.
+        self.assertEqual(github.admin_token, "admin-token")
+
+    def test_full_scans_follow_the_last_full_scan_artifact(self) -> None:
+        key = f"api repos/{REPOSITORY}/actions/artifacts?name={watchdog.FULL_SCAN_ARTIFACT}"
+        for artifacts, due in (([], True), ([{"created_at": stamp(10)}, {"created_at": stamp(90)}], False),
+                               ([{"created_at": stamp(31)}], True)):
+            github, _ = self.github({key: {"artifacts": artifacts}})
+            self.assertEqual(github.full_scan_due(NOW), due, artifacts)
+        github, _ = self.github({}, refused_tokens=("admin-token", None))
+        self.assertTrue(github.full_scan_due(NOW))
+
+    def test_unfinished_runs_that_cannot_be_on_baif_cost_no_jobs_call(self) -> None:
+        def item(run_id: int, status: str, started: float, conclusion: str | None = None) -> dict:
+            return {"id": run_id, "status": status, "conclusion": conclusion, "run_attempt": 1,
+                    "created_at": stamp(started), "run_started_at": stamp(started),
+                    "updated_at": stamp(1), "html_url": ""}
+        runs = [item(1, "in_progress", 10), item(2, "in_progress", 120), item(3, "completed", 10, "failure")]
+        listing = f"api repos/{REPOSITORY}/actions/workflows/submission.yml/runs?event=workflow_dispatch"
+        github, fake = self.github({listing: {"workflow_runs": runs},
+                                    f"api repos/{REPOSITORY}/actions/runs/": {"jobs": []}})
+        cutoff = NOW - dt.timedelta(minutes=60)
+        seen = github.runs(NOW - watchdog.REPORT_WINDOW, NOW, False, cutoff)
+        self.assertEqual(sorted(run.id for run in seen), [2, 3])
+        jobs = [call[-1] for call in fake.calls if "/jobs" in call[-1]]
+        self.assertEqual(sorted(jobs), [f"repos/{REPOSITORY}/actions/runs/2/jobs?per_page=100",
+                                        f"repos/{REPOSITORY}/actions/runs/3/jobs?per_page=100"])
+        # Under `baif` (no cutoff) every unfinished run is read.
+        github, fake = self.github({listing: {"workflow_runs": runs},
+                                    f"api repos/{REPOSITORY}/actions/runs/": {"jobs": []}})
+        self.assertEqual(len(github.runs(NOW - watchdog.REPORT_WINDOW, NOW, False, None)), 3)
 
     def test_missing_admin_token_never_lists_runners(self) -> None:
         github = watchdog.GitHub(REPOSITORY, None, runner=FakeGh({}))

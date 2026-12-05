@@ -23,8 +23,10 @@ def issue(number: int, body: str, login: str = alert.BOT_LOGIN, title: str = ale
 
 
 class FakeGh:
-    def __init__(self, runs: list[dict], issues: list[dict] | None = None, comments=None, jobs_fail=False) -> None:
+    def __init__(self, runs: list[dict], issues: list[dict] | None = None, comments=None, jobs_fail=False,
+                 held=()) -> None:
         self.runs, self.issues, self.comments, self.jobs_fail = runs, issues or [], comments or {}, jobs_fail
+        self.held = set(held)
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str]) -> str:
@@ -35,6 +37,13 @@ class FakeGh:
         if args[0] == "api" and "/attempts/" in target:
             if self.jobs_fail:
                 raise subprocess.CalledProcessError(1, args)
+            if int(target.split("/runs/")[1].split("/")[0]) in self.held:
+                return json.dumps({"jobs": [
+                    {"name": "evaluate", "conclusion": "failure", "steps": [
+                        {"name": "Classify the final attempt's infrastructure", "conclusion": "success"},
+                        {"name": alert.HOLD_STEP, "conclusion": "failure"}]},
+                    {"name": "evaluation_state", "conclusion": "skipped", "steps": []},
+                ]})
             return json.dumps({"jobs": [
                 {"name": "evaluate", "conclusion": "success", "steps": []},
                 {"name": "evaluation_state", "conclusion": "failure",
@@ -53,6 +62,27 @@ class FakeGh:
 
 
 class AlertDispatchLaneTests(unittest.TestCase):
+    def test_runs_held_for_infrastructure_neither_alert_nor_recover(self) -> None:
+        # Held runs recorded nothing; the runner-pool watchdog owns them.
+        fake = FakeGh([run(3, "failure", "2026-10-07T03:00:00Z"), run(2, "success", "2026-10-07T02:00:00Z")],
+                      held={3})
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em"), "healthy")
+        # A real failure behind a held run still alerts, and lists only itself.
+        fake = FakeGh([run(4, "failure", "2026-10-07T04:00:00Z"), run(3, "failure", "2026-10-07T03:00:00Z"),
+                       run(2, "success", "2026-10-07T02:00:00Z")], held={4})
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em"), "opened")
+        body = fake.created_body()
+        self.assertIn("actions/runs/3/attempts/1", body)
+        self.assertNotIn("actions/runs/4/", body)
+        # An open incident is not closed by a newer held run.
+        fake = FakeGh([run(5, "failure", "2026-10-07T05:00:00Z"), run(4, "failure", "2026-10-07T04:00:00Z")],
+                      issues=[issue(9, alert.ISSUE_MARKER)], held={5})
+        with mock.patch.object(alert, "gh", fake):
+            alert.reconcile(REPO, "@kim-em")
+        self.assertFalse(any(call[:2] == ["issue", "close"] for call in fake.calls))
+
     def test_latest_failure_opens_a_marked_issue_listing_runs_since_last_success(self) -> None:
         fake = FakeGh([run(3, "failure", "2026-10-07T03:00:00Z"), run(2, "failure", "2026-10-07T02:00:00Z"),
                        run(1, "success", "2026-10-07T01:00:00Z"), run(0, "failure", "2026-10-07T00:00:00Z")])
