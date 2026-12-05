@@ -19,6 +19,36 @@ STATE_SCHEMA_SHA256 = "501d5521f831e412471d296535f7ce390fe4afa19b814b74699156430
 INTAKE_VERSION = "11111111-1111-1111-1111-111111111111"
 BROKER_VERSION = "22222222-2222-2222-2222-222222222222"
 REPLAY_VERSION = "33333333-3333-3333-3333-333333333333"
+ENABLED_PRODUCTION_VARIABLES = {
+    "INTAKE_ENABLED": ("false", "true"),
+    "INTAKE_ENABLEMENT_MODE": ("disabled", "durable"),
+    "LEGACY_RESULT_OWNER_API_ENABLED": ("false", "true"),
+    "RESULT_AMENDMENT_OWNER_API_ENABLED": ("false", "true"),
+    "RESULT_AMENDMENT_MAINTAINER_API_ENABLED": ("false", "true"),
+    "RESULT_AMENDMENT_MAINTAINERS": ("[]", '[{"github_id":477956,"login":"kim-em"}]'),
+    "MODEL_IDENTITY_OWNER_API_ENABLED": ("false", "true"),
+    "MODEL_IDENTITY_MAINTAINER_API_ENABLED": ("false", "true"),
+    "MODEL_IDENTITY_MAINTAINERS": ("[]", '[{"github_id":477956,"login":"kim-em"}]'),
+    "RELEASE_OPT_IN_API_ENABLED": ("false", "true"),
+}
+
+
+def enabled_production_config_bytes() -> bytes:
+    """Return the tracked Worker config with production intake and lifecycle on.
+
+    Production is tracked disabled while LeanEval is paused.  The all-false
+    rollback plan must still be exercised against the enabled production
+    shape, so rewrite only those production bindings in the tracked text.
+    """
+    text = (ROOT / "server/wrangler.jsonc").read_text(encoding="utf-8")
+    marker = '"production": {'
+    assert text.count(marker) == 1
+    head, production = text.split(marker)
+    for name, (disabled, enabled) in ENABLED_PRODUCTION_VARIABLES.items():
+        old = f"{json.dumps(name)}: {json.dumps(disabled)}"
+        assert production.count(old) == 1, name
+        production = production.replace(old, f"{json.dumps(name)}: {json.dumps(enabled)}")
+    return (head + marker + production).encode("utf-8")
 
 
 def production_health(commit: str = COMMIT) -> dict[str, object]:
@@ -672,7 +702,7 @@ class CloudflareRollbackValidationTests(unittest.TestCase):
         return subprocess.run(command, capture_output=True, text=True, check=False)
 
     def test_real_all_false_plan_accepts_canonical_enabled_config_without_rewriting_it(self) -> None:
-        raw_config = (ROOT / "server/wrangler.jsonc").read_bytes()
+        raw_config = enabled_production_config_bytes()
         self.paths["intake_config"].write_bytes(raw_config)
         completed = self._all_false_plan_command()
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -696,7 +726,7 @@ class CloudflareRollbackValidationTests(unittest.TestCase):
         self.assertEqual(self.paths["intake_config"].read_bytes(), raw_config)
 
     def test_real_all_false_plan_requires_both_disabled_modes_and_explicit_opt_in(self) -> None:
-        self.paths["intake_config"].write_bytes((ROOT / "server/wrangler.jsonc").read_bytes())
+        self.paths["intake_config"].write_bytes(enabled_production_config_bytes())
         for flag in ("--require-intake-disabled", "--require-replay-disabled"):
             with self.subTest(flag=flag):
                 completed = self._all_false_plan_command(flag)

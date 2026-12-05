@@ -1,9 +1,13 @@
 # lean-eval submission Worker
 
 This directory contains the Cloudflare Worker that will replace GitHub Issues
-as the submission intake boundary. The tracked production configuration enables
-the reviewed lifecycle APIs and durable server intake; staging keeps both
-surfaces disabled. The emergency rollback posture sets
+as the submission intake boundary. While LeanEval is paused, the tracked
+production configuration matches the live disabled Worker: intake and every
+public lifecycle gate are off and both maintainer arrays are empty, so a deploy
+cannot enable either surface. Staging keeps both surfaces disabled. Re-enabling
+production restores durable intake, the reviewed lifecycle APIs and the
+maintainer identity in one reviewed configuration change. The emergency
+rollback posture sets
 `INTAKE_ENABLED=false`, uses `INTAKE_ENABLEMENT_MODE=disabled`, disables every
 public lifecycle gate, and clears both maintainer arrays.
 
@@ -189,11 +193,11 @@ means it could not read the exact commit. A `422` remains visible as
   Consolidation additionally requires the exact-`true`
   `MODEL_IDENTITY_CONSOLIDATION_API_ENABLED` gate, so the smaller owner surface
   can be enabled without it.
-  The tracked production configuration enables the launch-approved owner and
-  maintainer route families for exactly the configured maintainer identity;
-  staging keeps them disabled. Model consolidation remains disabled in both
-  environments, and the lifecycle routes do not depend on or enable submission
-  intake.
+  When enabled, production exposes the launch-approved owner and maintainer
+  route families for exactly the configured maintainer identity. Both
+  environments currently track them disabled. Model consolidation remains
+  disabled in both environments, and the lifecycle routes do not depend on or
+  enable submission intake.
 
 All JSON objects use exact-field decoders, request bodies are limited to 16
 KiB, and submitter-controlled text has explicit Unicode/control-character and
@@ -224,7 +228,7 @@ and materializer. The lifecycle-aware submission view (wire schema version 2)
 additionally authenticates its referenced archive, evaluation, and result
 events without scanning the full ledger. Staging uses this contract for the
 end-to-end fixture; the tracked production configuration also binds the
-contract in durable intake mode.
+contract, which durable intake mode uses once production intake is re-enabled.
 
 ## GitHub App broker boundary
 
