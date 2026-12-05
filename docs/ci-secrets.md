@@ -18,11 +18,12 @@ is unrelated to this pipeline.
 | `lean-eval-bot` | GitHub App | `LEAN_EVAL_BOT_CLIENT_ID`, `LEAN_EVAL_BOT_PRIVATE_KEY` | `submission.yml` (fetch); protected `deploy-worker.yml` (broker-secret convergence) |
 | `lean-eval-recorder` | GitHub App | `LEAN_EVAL_RECORDER_CLIENT_ID`, `LEAN_EVAL_RECORDER_PRIVATE_KEY` | `submission.yml` (record) |
 | `lean-eval-archiver` | GitHub App | `LEAN_EVAL_ARCHIVER_CLIENT_ID`, `LEAN_EVAL_ARCHIVER_PRIVATE_KEY` | `submission.yml` (archive) |
+| `lean-eval-runner-watchdog` (optional) | GitHub App | `LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID`, `LEAN_EVAL_RUNNER_WATCHDOG_PRIVATE_KEY`, enabled by variable `RUNNER_WATCHDOG_APP_ENABLED=true` | `evaluation-runner-watchdog.yml` (list self-hosted runners, set `EVALUATE_RUNNER_POOL`) |
 | `LEADERBOARD_WRITE_TOKEN` | Fine-grained PAT | `LEADERBOARD_WRITE_TOKEN` | `submission.yml` (leaderboard redeploy dispatch) |
 | Ruleset `main protection` | Repository Ruleset | (config in this file, applied via API) | branch protection on `main` |
 | Ruleset `Protect staging Results` | Repository Ruleset | (config in this file, applied via API) | branch protection on `staging-results` |
 
-The three Apps in this document are owned by the personal account `kim-em`;
+The Apps in this document are owned by the personal account `kim-em`;
 Kim Morrison is their current credential custodian. For any App private-key
 rotation, generate one replacement key while the old key remains valid,
 replace only that App's `*_PRIVATE_KEY` repository secret, verify the matching
@@ -247,6 +248,24 @@ token is never co-resident with an attacker-influenced process. See
    gh secret set LEAN_EVAL_ARCHIVER_CLIENT_ID -R leanprover/lean-eval-submissions --body <CLIENT_ID>
    gh secret set LEAN_EVAL_ARCHIVER_PRIVATE_KEY -R leanprover/lean-eval-submissions < path/to/key.pem
    ```
+
+## GitHub App: `lean-eval-runner-watchdog` (optional)
+
+Lets the evaluation runner-pool watchdog read BAIF runner status and switch
+`EVALUATE_RUNNER_POOL` between `baif` and `baif-degraded`
+([`docs/larger-runners.md`](larger-runners.md)). `GITHUB_TOKEN` cannot hold
+either permission. Without this App the watchdog reports queue age, re-runs
+held attempts, and asks an operator to change the variable.
+
+- Repository permissions: **Administration: Read** (list self-hosted runners)
+  and **Variables: Read and write**. Nothing else.
+- Installed on `leanprover/lean-eval-submissions` only; the workflow also
+  scopes its token to that repository.
+- Secrets `LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID` and
+  `LEAN_EVAL_RUNNER_WATCHDOG_PRIVATE_KEY`; set the repository variable
+  `RUNNER_WATCHDOG_APP_ENABLED` to `true` once both exist.
+- The token is minted in the watchdog job on a GitHub-hosted runner and never
+  reaches an evaluation runner.
 
 ## PAT: `LEADERBOARD_WRITE_TOKEN`
 

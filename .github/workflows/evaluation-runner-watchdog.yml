@@ -1,0 +1,63 @@
+name: Evaluation runner-pool watchdog
+
+# Reports BAIF runner availability and queue age, falls back from BAIF when it
+# stops taking jobs, re-runs evaluation attempts held for infrastructure, and
+# keeps one incident issue in step. See scripts/evaluation_runner_watchdog.py
+# and docs/larger-runners.md.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: evaluation-runner-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    if: github.ref == 'refs/heads/main' && github.repository == 'leanprover/lean-eval-submissions'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      # Cancel and re-run Submission runs.
+      actions: write
+      # Read the cancellation annotations of Submission jobs.
+      checks: read
+      contents: read
+      issues: write
+    steps:
+      # actions/checkout pinned to 3d3c42e5 (= refs/tags/v7.0.1 as of 2026-07-30).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # Optional: listing self-hosted runners needs Administration: read and
+      # changing EVALUATE_RUNNER_POOL needs Variables: write, neither of which
+      # GITHUB_TOKEN can hold. Without this App the watchdog still reports,
+      # re-runs held attempts and asks an operator to switch the pool.
+      - name: Mint lean-eval-runner-watchdog installation token
+        id: admin_token
+        if: vars.RUNNER_WATCHDOG_APP_ENABLED == 'true'
+        # actions/create-github-app-token pinned to bcd2ba49 (= refs/tags/v3.2.0 as of 2026-07-30).
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ secrets.LEAN_EVAL_RUNNER_WATCHDOG_CLIENT_ID }}
+          private-key: ${{ secrets.LEAN_EVAL_RUNNER_WATCHDOG_PRIVATE_KEY }}
+          repositories: lean-eval-submissions
+
+      - name: Watch the evaluation runner pool
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNER_ADMIN_TOKEN: ${{ steps.admin_token.outputs.token }}
+          RUNNER_POOL: ${{ vars.EVALUATE_RUNNER_POOL }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 scripts/evaluation_runner_watchdog.py \
+            --repository "$REPOSITORY" \
+            --pool "$RUNNER_POOL" \
+            --owner @kim-em \
+            --summary "$GITHUB_STEP_SUMMARY"

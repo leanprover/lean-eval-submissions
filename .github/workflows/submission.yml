@@ -101,6 +101,7 @@ jobs:
     outputs:
       retry: ${{ steps.decide.outputs.retry }}
       allowlist_required: ${{ steps.decide.outputs.allowlist_required }}
+      infrastructure_failure: ${{ steps.decide.outputs.infrastructure_failure }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -115,6 +116,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUBMITTER: ${{ inputs.submitted_by }}
+          STANDARD_SUCCEEDED: ${{ needs.evaluate_standard.outputs.succeeded }}
+          STANDARD_INFRASTRUCTURE_FAILURE: ${{ needs.evaluate_standard.outputs.infrastructure_failure }}
         run: |
           set -euo pipefail
           # Policy follows protected main; adding a username needs no Worker redeploy.
@@ -125,6 +128,8 @@ jobs:
             --submitter "$SUBMITTER" --allowlist /tmp/allowlist.json \
             --jobs /tmp/jobs.json \
             --report /tmp/standard-results/resource-report.json \
+            --standard-succeeded "$STANDARD_SUCCEEDED" \
+            --standard-infrastructure-failure "$STANDARD_INFRASTRUCTURE_FAILURE" \
             --output /tmp/retry-decision.json >> "$GITHUB_OUTPUT"
       - name: Explain escalation decision
         run: |
@@ -169,7 +174,40 @@ jobs:
       results_artifact: ${{ needs.escalation.outputs.retry == 'true' && 'submission-results-large' || 'submission-results-standard' }}
       runner_tier: ${{ needs.escalation.outputs.retry == 'true' && 'large' || 'standard' }}
       allowlist_required: ${{ needs.escalation.outputs.allowlist_required }}
+      # `false` only after a runner recorded the final attempt's outcome.
+      # evaluation_state records nothing unless this is exactly `false`.
+      infrastructure_failure: ${{ steps.infrastructure.outputs.failure }}
     steps:
+      - name: Classify the final attempt's infrastructure
+        id: infrastructure
+        env:
+          STANDARD_SUCCEEDED: ${{ needs.evaluate_standard.outputs.succeeded }}
+          STANDARD_INFRASTRUCTURE_FAILURE: ${{ needs.evaluate_standard.outputs.infrastructure_failure }}
+          LARGE_SUCCEEDED: ${{ needs.evaluate_large.outputs.succeeded }}
+          LARGE_INFRASTRUCTURE_FAILURE: ${{ needs.evaluate_large.outputs.infrastructure_failure }}
+          RETRY: ${{ needs.escalation.outputs.retry }}
+        run: |
+          # An attempt whose `succeeded` output is empty was held or lost its
+          # runner: its always() outcome step never ran.
+          if [ "$RETRY" = true ]; then
+            succeeded="$LARGE_SUCCEEDED" infrastructure="$LARGE_INFRASTRUCTURE_FAILURE"
+          else
+            succeeded="$STANDARD_SUCCEEDED" infrastructure="$STANDARD_INFRASTRUCTURE_FAILURE"
+          fi
+          failure=false
+          if { [ "$succeeded" != true ] && [ "$succeeded" != false ]; } || [ "$infrastructure" = true ]; then
+            failure=true
+          fi
+          echo "failure=$failure" >> "$GITHUB_OUTPUT"
+
+      # The runner-pool watchdog finds runs by this step's failure and
+      # re-runs the attempt's runner_pool job; keep the name stable.
+      - name: Hold for infrastructure retry
+        if: steps.infrastructure.outputs.failure == 'true'
+        run: |
+          echo "::error::The final evaluation attempt was held or lost its runner. Nothing is recorded; the attempt will be re-run on an available runner pool."
+          exit 1
+
       - name: Require a completed final evaluation
         env:
           STANDARD_SUCCEEDED: ${{ needs.evaluate_standard.outputs.succeeded }}
@@ -444,9 +482,12 @@ jobs:
 
   evaluation_state:
     needs: [evaluate, archive, archive_state]
+    # Infrastructure failures, cancelled runs and a lost normalizer record
+    # nothing, so a re-run can still record the first real evaluation.
     if: |
       always()
       && needs.archive_state.result == 'success'
+      && needs.evaluate.outputs.infrastructure_failure == 'false'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment:

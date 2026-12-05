@@ -4,9 +4,13 @@
 # every phase after the first, which is the pattern GHSA-pxhw-h44j-8pfx (fixed in 0.12.0)
 # concerns, so the distribution's older package is not used.
 #
-# On kernels where unprivileged user namespaces are AppArmor-restricted (Ubuntu 24.04:
-# kernel.apparmor_restrict_unprivileged_userns=1) a profile naming this binary is loaded;
-# it grants nothing but the `userns` permission, and only to this path.
+# The script first checks whether the built binary can already create a user namespace.
+# On a shared self-hosted host (BAIF) a root-owned per-slot AppArmor profile admits exactly
+# this path, the runner has no sudo, and nothing is loaded. Only when the check fails on a
+# kernel where unprivileged user namespaces are AppArmor-restricted (Ubuntu 24.04:
+# kernel.apparmor_restrict_unprivileged_userns=1) is a profile naming this binary loaded
+# with sudo; it grants nothing but the `userns` permission, and only to this path. It is
+# named `lean-eval-bwrap` so that it can never replace another tenant's profile.
 set -euo pipefail
 
 BWRAP_VERSION="0.12.0"
@@ -40,16 +44,32 @@ tar -xJf "$work/bubblewrap.tar.xz" -C "$work"
 )
 install -m 0755 "$work/bubblewrap-${BWRAP_VERSION}/build/bwrap" "$PREFIX/bwrap"
 
-if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+userns_works() {
+  "$PREFIX/bwrap" --unshare-user --ro-bind / / true 2>/dev/null
+}
+
+if ! userns_works; then
+  if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" != 1 ]; then
+    echo "install_bwrap: bwrap cannot create a user namespace on this runner" >&2
+    exit 1
+  fi
   if ! command -v apparmor_parser >/dev/null; then
     echo "install_bwrap: user namespaces are AppArmor-restricted and apparmor_parser is missing" >&2
     exit 1
   fi
-  profile="/etc/apparmor.d/palomar-bwrap"
+  if ! sudo -n true 2>/dev/null; then
+    echo "install_bwrap: user namespaces are AppArmor-restricted and no profile admits $PREFIX/bwrap" >&2
+    exit 1
+  fi
+  profile="/etc/apparmor.d/lean-eval-bwrap"
   printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-    "profile palomar-bwrap $PREFIX/bwrap flags=(unconfined) {" '  userns,' '}' \
+    "profile lean-eval-bwrap $PREFIX/bwrap flags=(unconfined) {" '  userns,' '}' \
     | sudo tee "$profile" >/dev/null
   sudo apparmor_parser -r "$profile"
+  if ! userns_works; then
+    echo "install_bwrap: bwrap still cannot create a user namespace after loading $profile" >&2
+    exit 1
+  fi
 fi
 "$PREFIX/bwrap" --version >&2
 echo "$PREFIX/bwrap"
