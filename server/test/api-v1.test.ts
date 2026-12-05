@@ -1092,6 +1092,146 @@ describe("strict API contract", () => {
     expect(await response.json()).toEqual({ error: "state_unavailable" });
   });
 
+  for (const [label, attempts, status] of [
+    ["pending", 0, "pending"],
+    ["failed", 1, "failed"],
+  ] as const) {
+    it(`accepts archive completion when the dispatch record is still ${label}`, async () => {
+      // Regression: the workflow was dispatched but its dispatch record was lost,
+      // so the archive callback returned 409 and stranded evaluation.
+      const state = new MemoryState();
+      const submissionId = "019debcf-cb48-7000-8000-000000000001";
+      const view = pendingView(submissionId, "2026-05-01T00:00:00.000Z", attempts, status);
+      state.views.set(submissionId, view);
+      state.outbox.set(submissionId, {
+        schema_version: 1,
+        submission_id: submissionId,
+        owner_login: view.owner_login,
+        submission: view.submission,
+        attempts,
+        next_attempt_at: view.accepted_at,
+        workflow_ref: view.dispatch.workflow_ref,
+      });
+      const completion = {
+        schema_version: 1,
+        occurred_at: "2026-05-01T00:03:00.000Z",
+        locator: {
+          schema_version: 1,
+          submission_id: submissionId,
+          archive_repository: "leanprover/lean-eval-audit",
+          archive_commit: "a".repeat(40),
+          archive_path: `archives/01/${submissionId}.tar.age`,
+          archive_ciphertext_sha256: "b".repeat(64),
+          encrypted: true,
+        },
+      };
+      const send = async () => {
+        const request = jsonRequest("/internal/v1/archive-completed", completion);
+        request.headers.set("authorization", `Bearer ${ENV.LIFECYCLE_CALLBACK_TOKEN}`);
+        return handleRequest(
+          request,
+          { ...ENV, INTAKE_ENABLED: "false" },
+          LIFECYCLE,
+          { state, now: () => Date.parse("2026-05-01T00:03:30.000Z") },
+        );
+      };
+      const response = await send();
+      expect(response.status).toBe(201);
+      expect(state.outbox.has(submissionId)).toBe(false);
+      expect(state.views.get(submissionId)).toMatchObject({
+        dispatch: {
+          status: "succeeded",
+          attempts: 1,
+          updated_at: "2026-05-01T00:03:30.000Z",
+          last_error_code: null,
+        },
+        archive: { status: "completed", occurred_at: completion.occurred_at },
+        evaluation: { status: "pending" },
+      });
+      expect(state.events.map((event) => event.event_type)).toEqual(["archive.completed"]);
+      const retry = await send();
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toMatchObject({ status: "already_recorded", submission_id: submissionId });
+      expect(state.events).toHaveLength(1);
+    });
+  }
+
+  it("retries dispatch confirmation after a concurrent attempt change", async () => {
+    const state = new MemoryState();
+    const submissionId = "019debcf-cb48-7000-8000-000000000001";
+    state.views.set(submissionId, pendingView(submissionId, "2026-05-01T00:00:00.000Z", 0, "pending"));
+    const original = state.updateDispatch.bind(state);
+    const update = vi.spyOn(state, "updateDispatch").mockImplementationOnce(() => {
+      state.views.set(submissionId, pendingView(submissionId, "2026-05-01T00:00:00.000Z", 1, "failed"));
+      return Promise.reject(new StateEventConflictError("dispatch"));
+    }).mockImplementation(original);
+    const request = jsonRequest("/internal/v1/archive-completed", {
+      schema_version: 1,
+      occurred_at: "2026-05-01T00:03:00.000Z",
+      locator: {
+        schema_version: 1,
+        submission_id: submissionId,
+        archive_repository: "leanprover/lean-eval-audit",
+        archive_commit: "a".repeat(40),
+        archive_path: `archives/01/${submissionId}.tar.age`,
+        archive_ciphertext_sha256: "b".repeat(64),
+        encrypted: true,
+      },
+    });
+    request.headers.set("authorization", `Bearer ${ENV.LIFECYCLE_CALLBACK_TOKEN}`);
+    const response = await handleRequest(request, { ...ENV, INTAKE_ENABLED: "false" }, LIFECYCLE, { state });
+    expect(response.status).toBe(201);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1]?.[1]).toBe(1);
+    expect(state.views.get(submissionId)?.dispatch).toMatchObject({ status: "succeeded", attempts: 1 });
+  });
+
+  it("accepts archive failure when the dispatch record is still pending", async () => {
+    const state = new MemoryState();
+    const submissionId = "019debcf-cb48-7000-8000-000000000001";
+    state.views.set(submissionId, pendingView(submissionId, "2026-05-01T00:00:00.000Z", 0, "pending"));
+    const request = jsonRequest("/internal/v1/archive-failed", {
+      schema_version: 1,
+      submission_id: submissionId,
+      occurred_at: "2026-05-01T00:01:00.000Z",
+      reason_code: "source_fetch_failed",
+      retryable: true,
+    });
+    request.headers.set("authorization", `Bearer ${ENV.LIFECYCLE_CALLBACK_TOKEN}`);
+    const response = await handleRequest(request, { ...ENV, INTAKE_ENABLED: "false" }, LIFECYCLE, { state });
+    expect(response.status).toBe(201);
+    expect(state.views.get(submissionId)).toMatchObject({
+      dispatch: { status: "succeeded", attempts: 1 },
+      archive: { status: "failed", reason_code: "source_fetch_failed" },
+    });
+  });
+
+  it("does not confirm dispatch for an unauthenticated archive callback", async () => {
+    const state = new MemoryState();
+    const submissionId = "019debcf-cb48-7000-8000-000000000001";
+    state.views.set(submissionId, pendingView(submissionId, "2026-05-01T00:00:00.000Z", 0, "pending"));
+    const response = await handleRequest(
+      jsonRequest("/internal/v1/archive-completed", {
+        schema_version: 1,
+        occurred_at: "2026-05-01T00:03:00.000Z",
+        locator: {
+          schema_version: 1,
+          submission_id: submissionId,
+          archive_repository: "leanprover/lean-eval-audit",
+          archive_commit: "a".repeat(40),
+          archive_path: `archives/01/${submissionId}.tar.age`,
+          archive_ciphertext_sha256: "b".repeat(64),
+          encrypted: true,
+        },
+      }),
+      { ...ENV, INTAKE_ENABLED: "false" },
+      LIFECYCLE,
+      { state },
+    );
+    expect(response.status).toBe(401);
+    expect(state.views.get(submissionId)?.dispatch.status).toBe("pending");
+  });
+
   it("rejects every changed terminal completion, including a changed v2 start", async () => {
     const state = new MemoryState();
     const submissionId = terminalVector.completion.submission_id;
