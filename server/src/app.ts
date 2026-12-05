@@ -1573,6 +1573,11 @@ async function archiveCompleted(
       event_id: eventId,
     });
   }
+  // State permits one archive completion, after only a retryable failure.
+  // A different completion for an archived submission must not append.
+  if (view.archive.status === "completed" || (view.archive.status === "failed" && !view.archive.retryable)) {
+    throw new StateEventConflictError(`archive completion ${eventId}`);
+  }
   const expectedLifecycleEventId = latestLifecycleEventId(view);
   const event: ArchiveCompletedEvent = {
     schema_version: 1,

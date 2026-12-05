@@ -1186,6 +1186,34 @@ describe("strict API contract", () => {
     expect(state.views.get(submissionId)?.dispatch).toMatchObject({ status: "succeeded", attempts: 1 });
   });
 
+  it("refuses a second, different archive completion without appending", async () => {
+    const state = new MemoryState();
+    const submissionId = "019debcf-cb48-7000-8000-000000000001";
+    state.views.set(submissionId, pendingView(submissionId, "2026-05-01T00:00:00.000Z", 1, "succeeded"));
+    const send = async (occurredAt: string) => {
+      const request = jsonRequest("/internal/v1/archive-completed", {
+        schema_version: 1,
+        occurred_at: occurredAt,
+        locator: {
+          schema_version: 1,
+          submission_id: submissionId,
+          archive_repository: "leanprover/lean-eval-audit",
+          archive_commit: "a".repeat(40),
+          archive_path: `archives/01/${submissionId}.tar.age`,
+          archive_ciphertext_sha256: "b".repeat(64),
+          encrypted: true,
+        },
+      });
+      request.headers.set("authorization", `Bearer ${ENV.LIFECYCLE_CALLBACK_TOKEN}`);
+      return handleRequest(request, { ...ENV, INTAKE_ENABLED: "false" }, LIFECYCLE, { state });
+    };
+    expect((await send("2026-05-01T00:03:00.000Z")).status).toBe(201);
+    const second = await send("2026-05-01T04:03:00.000Z");
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "idempotency_conflict" });
+    expect(state.events).toHaveLength(1);
+  });
+
   it("accepts archive failure when the dispatch record is still pending", async () => {
     const state = new MemoryState();
     const submissionId = "019debcf-cb48-7000-8000-000000000001";
