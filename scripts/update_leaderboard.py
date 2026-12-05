@@ -150,9 +150,8 @@ def update_leaderboard(
     submission_ref: str,
     submission_public: bool,
     model: str,
-    issue_number: int | None,
+    submission_id: str,
     now: str,
-    submission_id: str | None = None,
     statement_revisions: dict[str, int] | None = None,
     production_description: str | None = None,
     production_metadata: dict | None = None,
@@ -178,11 +177,7 @@ def update_leaderboard(
     for value in (verification_run_id, verification_run_attempt):
         if value is not None and (type(value) is not int or value <= 0):
             raise UpdateError("verification run ID and attempt must be positive integers")
-    if (issue_number is None) == (submission_id is None):
-        raise UpdateError("exactly one of issue-number or submission-id is required")
-    if issue_number is not None and issue_number <= 0:
-        raise UpdateError(f"issue-number must be positive, got {issue_number}")
-    if submission_id is not None and not UUIDV7_RE.fullmatch(submission_id):
+    if not isinstance(submission_id, str) or not UUIDV7_RE.fullmatch(submission_id):
         raise UpdateError("submission-id must be a canonical lowercase UUIDv7")
     if not model.strip():
         raise UpdateError("model must be a non-empty string")
@@ -251,11 +246,7 @@ def update_leaderboard(
             "declared_model": model,
             "accepted_at": now,
             "benchmark_commit": benchmark_commit,
-            "intake": (
-                {"kind": "issue", "issue_number": issue_number}
-                if issue_number is not None
-                else {"kind": "server", "submission_id": submission_id}
-            ),
+            "intake": {"kind": "server", "submission_id": submission_id},
             "submission": {
                 "kind": submission_kind,
                 "repo": submission_repo,
@@ -366,9 +357,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Use --submission-public or --no-submission-public.",
     )
     parser.add_argument("--model", required=True)
-    intake = parser.add_mutually_exclusive_group(required=True)
-    intake.add_argument("--issue-number", type=int)
-    intake.add_argument("--submission-id")
+    parser.add_argument("--submission-id", required=True)
     parser.add_argument("--verification-run-id", type=int)
     parser.add_argument("--verification-run-attempt", type=int)
     parser.add_argument(
@@ -439,7 +428,6 @@ def main(argv: list[str] | None = None) -> int:
             submission_ref=args.submission_ref,
             submission_public=args.submission_public,
             model=args.model,
-            issue_number=args.issue_number,
             submission_id=args.submission_id,
             production_description=args.production_description,
             production_metadata=production_metadata,

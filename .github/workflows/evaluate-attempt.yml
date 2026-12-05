@@ -72,7 +72,6 @@ jobs:
           echo "epoch=$(($(date +%s) + EVALUATION_MINUTES * 60))" >> "$GITHUB_OUTPUT"
 
       - name: Assert immutable server workflow ref
-        if: github.event_name == 'workflow_dispatch'
         env:
           EXPECTED_WORKFLOW_COMMIT: ${{ inputs.workflow_commit }}
           CALLBACK_ENVIRONMENT: ${{ inputs.callback_environment }}
@@ -137,43 +136,19 @@ jobs:
         with:
           python-version: '3.11.18'
 
-      - name: Extract source owner from issue body
+      - name: Extract source owner
         id: owner
         env:
-          ISSUE_BODY: ${{ github.event.issue.body }}
           SERVER_SOURCE_REPOSITORY: ${{ inputs.source_repository }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           python - <<'PY'
           import os, re, sys
-          if os.environ.get("EVENT_NAME") == "workflow_dispatch":
-              repository = os.environ.get("SERVER_SOURCE_REPOSITORY", "")
-              if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-                  sys.exit("invalid server source repository")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
-                  fh.write("kind=github_repo\n")
-                  fh.write(f"owner={repository.split('/', 1)[0]}\n")
-              raise SystemExit(0)
-          body = os.environ.get("ISSUE_BODY", "")
-          m = re.search(
-              r"^###\s+Submission URL\s*\n+(?P<value>.+?)(?=\n+###\s|\Z)",
-              body,
-              re.MULTILINE | re.DOTALL,
-          )
-          if not m:
-              sys.exit("no Submission URL section in issue body")
-          url = m.group("value").strip()
-          out_path = os.environ["GITHUB_OUTPUT"]
-          with open(out_path, "a") as fh:
-              repo = re.match(r"https://github\.com/([^/]+)/", url)
-              if repo:
-                  fh.write(f"kind=github_repo\n")
-                  fh.write(f"owner={repo.group(1)}\n")
-              elif url.startswith("https://gist.github.com/"):
-                  fh.write(f"kind=gist\n")
-                  fh.write(f"owner=\n")
-              else:
-                  sys.exit(f"unsupported URL in issue body: {url!r}")
+          repository = os.environ.get("SERVER_SOURCE_REPOSITORY", "")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+              sys.exit("invalid server source repository")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write("kind=github_repo\n")
+              fh.write(f"owner={repository.split('/', 1)[0]}\n")
           PY
 
       - name: Mint lean-eval-bot installation token
@@ -222,19 +197,11 @@ jobs:
           # evaluation. Do not promote this to a job-level env or
           # secrets block.
           APP_INSTALLATION_TOKEN: ${{ steps.app_token.outputs.token }}
-          SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
-          SERVER_FLAG=()
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SERVER_FLAG+=(--server-dispatch)
-          else
-            SERVER_FLAG+=(--source-commit "$SOURCE_COMMIT")
-          fi
           python scripts/fetch_submission.py \
             --event-path "$GITHUB_EVENT_PATH" \
-            "${SERVER_FLAG[@]}" \
-            --output-dir /tmp/fetch-out \
-            --generated-root lean-eval/generated
+            --server-dispatch \
+            --output-dir /tmp/fetch-out
 
       - name: Verify frozen source identity
         if: steps.fetch.outcome == 'success'
@@ -372,13 +339,9 @@ jobs:
             --acceptance-metrics-dir /tmp/acceptance-metrics
             --repo-root lean-eval
             --shared-packages lean-eval/.lake/packages
+            --problem-id "$PROBLEM_ID"
+            --statement-revision "$STATEMENT_REVISION"
           )
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            EVALUATION_ARGS+=(
-              --problem-id "$PROBLEM_ID"
-              --statement-revision "$STATEMENT_REVISION"
-            )
-          fi
           python scripts/run_with_resource_report.py \
             --deadline '${{ steps.deadline.outputs.epoch }}' \
             --summary /tmp/evaluate-out/summary.json \
@@ -387,7 +350,7 @@ jobs:
 
       - name: Freeze trusted evaluation terminal receipt
         id: terminal_receipt
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always()
         env:
           EVALUATE_RESULT: ${{ job.status == 'success' && 'success' || 'failure' }}
           STARTED_AT: ${{ steps.deadline.outputs.started_at }}

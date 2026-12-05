@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Keep one incident issue in step with the server-dispatched evaluation lane.
 
-The issue lane never posts a completion to the Worker, so its runs stay green
-while the dispatch lane fails; between 2026-09-30 and 2026-10-07 every
-server-dispatched evaluation failed in `evaluation_state` and nobody was
-paged. The listener workflow runs after each completed Submission run that
-GitHub reports as `workflow_dispatch`, but GitHub's concurrency queue can drop
-events, so each run reconciles against the authoritative recent history
-instead of trusting the single triggering event:
+Between 2026-09-30 and 2026-10-07 every server-dispatched evaluation failed
+in `evaluation_state` and nobody was paged, because green runs from the
+since-removed GitHub Issue lane masked the failures. The listener workflow
+runs after each completed Submission run that GitHub reports as
+`workflow_dispatch`, but GitHub's concurrency queue can drop events, so each
+run reconciles against the authoritative recent history instead of trusting
+the single triggering event:
 
 - the newest completed server-dispatched run decides whether the lane is
   failing;
@@ -136,8 +136,7 @@ def reconcile(repository: str, owner: str) -> str:
     if not incidents:
         body = "\n".join([
             ISSUE_MARKER,
-            f"{owner} server-dispatched evaluations are failing. The issue lane does not post",
-            "completions to the Worker, so its runs stay green while this lane is broken.",
+            f"{owner} server-dispatched evaluations are failing.",
             "This issue closes itself when a server-dispatched run succeeds.",
             "",
             "Failed runs:",

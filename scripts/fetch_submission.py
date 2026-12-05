@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-Fetch a submission for the lean-eval benchmark.
+Fetch a Worker-dispatched submission for the lean-eval benchmark.
 
-Parses an issue-event payload to extract the submitter's URL and model,
-normalizes the URL, resolves it to a concrete commit or gist revision,
-clones the content to a local directory, and emits frozen metadata for
+Strictly decodes the `workflow_dispatch` inputs, resolves the exact source
+commit, clones it to a local directory, and emits frozen metadata for
 downstream workflow jobs.
 
-This script is the sole owner of issue-body parsing in the submission
-workflow; downstream jobs must only consume metadata.json, never
-re-parse the issue body.
+The issue-body parsing helpers remain because historical replay tooling reads
+submissions that were made through the retired GitHub Issue Form.
 """
 
 from __future__ import annotations
@@ -27,7 +25,7 @@ import sys
 import tarfile
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal
 
 
@@ -193,29 +191,6 @@ def parse_issue_body(body_text: str) -> dict[str, str | None]:
             )
         fields["production_description"] = description
     _parse_publication_fields(body_text, fields)
-    return fields
-
-
-def validate_issue_metadata(event_payload: object) -> dict[str, str | None]:
-    """Validate issue-supplied fields without contacting the source host.
-
-    The archive workflow uses this before its authenticated source fetch so a
-    malformed form value can be reported as a submission-input error instead
-    of being misdiagnosed as a repository/App-access failure.
-    """
-    if not isinstance(event_payload, dict):
-        raise FetchError("Event payload must be a JSON object.")
-    issue = event_payload.get("issue")
-    if not isinstance(issue, dict):
-        raise FetchError("Event payload is missing the `issue` object.")
-    body = issue.get("body")
-    if not isinstance(body, str) or not body.strip():
-        raise FetchError("Issue body is empty.")
-    fields = parse_issue_body(body)
-    source_url = fields["source_url"]
-    if not isinstance(source_url, str):
-        raise FetchError("`Submission URL` must be a string.")
-    parse_source_url(source_url)
     return fields
 
 
@@ -470,137 +445,12 @@ def tar_source(source_dir: pathlib.Path, tar_path: pathlib.Path) -> None:
         tf.add(source_dir, arcname=source_dir.name)
 
 
-def source_problem_ids(
-    source_dir: pathlib.Path, generated_root: pathlib.Path | None = None,
-) -> list[str]:
-    """Recognize an actual CFSG attempt using the evaluator's pristine check."""
-    if generated_root is None:
-        return []  # Without a trusted baseline, use the default cap.
-    from evaluate_submission import EvaluateError, detect_matches
-    from submission_limits import CFSG_PROBLEM_ID
-    if not (generated_root / CFSG_PROBLEM_ID / "Submission.lean").is_file():
-        return []
-    try:
-        matches = detect_matches(source_dir, {CFSG_PROBLEM_ID}, generated_root=generated_root)
-    except EvaluateError:
-        return []  # Preserve evaluation's diagnostics for invalid workspace layouts.
-    return sorted(
-        match.problem_id for match in matches
-        if match.skip_reason is None and not (match.source_dir / "Submission.lean").is_symlink()
-    )
-
-
 def submission_repo_identifier(descriptor: SourceDescriptor) -> str:
     if descriptor.kind == "github_repo":
         return f"{descriptor.owner}/{descriptor.name}"
     if descriptor.kind == "gist":
         return f"{descriptor.owner}/{descriptor.name}"
     raise FetchError(f"Unknown descriptor kind: {descriptor.kind}")
-
-
-def fetch_submission(
-    *,
-    event_payload: dict,
-    output_dir: pathlib.Path,
-    app_token: str | None,
-    skip_clone: bool = False,
-    source_commit: str | None = None,
-    generated_root: pathlib.Path | None = None,
-) -> dict:
-    issue = event_payload.get("issue")
-    if not isinstance(issue, dict):
-        raise FetchError("Event payload is missing the `issue` object.")
-    body = issue.get("body")
-    if not isinstance(body, str) or not body.strip():
-        raise FetchError("Issue body is empty.")
-    issue_number = issue.get("number")
-    if not isinstance(issue_number, int):
-        raise FetchError("Event payload is missing `issue.number`.")
-    user = issue.get("user")
-    if not isinstance(user, dict):
-        raise FetchError("Event payload is missing `issue.user`.")
-    submitted_by = user.get("login")
-    if not isinstance(submitted_by, str) or not submitted_by:
-        raise FetchError("Event payload is missing `issue.user.login`.")
-
-    fields = parse_issue_body(body)
-    descriptor = parse_source_url(fields["source_url"])
-    if source_commit is not None:
-        if SHA_RE.fullmatch(source_commit) is None:
-            raise FetchError("Frozen source commit must be an exact 40-character SHA.")
-        descriptor = replace(descriptor, ref=source_commit)
-    clone_url = clone_url_for(descriptor, app_token)
-    sha = resolve_ref(descriptor, clone_url)
-
-    submission_public = resolve_repo_visibility(descriptor, app_token)
-    if descriptor.kind == "gist" and not submission_public:
-        raise FetchError(
-            "Secret (unlisted) gists are rejected by the current "
-            "agent-verification contract. "
-            "Make your gist public, or host your proof in a public or "
-            "App-accessible private GitHub repository."
-        )
-
-    publication_status = fields["solution_publication_status"]
-    if publication_status == "published" and not submission_public:
-        raise FetchError(
-            "The submission source is private, but its publication status is "
-            "`Public`. Choose a private publication status, or make the source "
-            "public before submitting."
-        )
-    if publication_status in {"planned", "private"} and submission_public:
-        raise FetchError(
-            "The submission source is public, but its publication status is "
-            "private. Choose `Public` and provide its publication date, or make "
-            "the source private before submitting."
-        )
-
-    source_dir = output_dir / "source"
-    if not skip_clone:
-        clone_at_sha(clone_url, sha, source_dir)
-        # For private-repo submissions, `clone_url` embeds the
-        # `lean-eval-bot` App installation token in the `origin` remote
-        # URL, which `git remote add` persists into `.git/config`.
-        # Comparator's landrun policy is `--ro /`, so anything left on
-        # the runner under a path the sandbox can stat is readable by
-        # the untrusted Lean elaborator; dropping `.git` here keeps the
-        # token (and any other VCS metadata) out of `source.tar.gz` and
-        # out of the workspace the elaborator overlays from. If the
-        # auth-injection in `clone_url_for` ever moves to
-        # `http.extraheader` / credential helper, this strip becomes
-        # belt-and-braces but can stay.
-        shutil.rmtree(source_dir / ".git")
-        guard_no_path_escape(source_dir)
-        tar_source(source_dir, output_dir / "source.tar.gz")
-
-    metadata = {
-        "source_url": fields["source_url"],
-        "submission_kind": descriptor.kind,
-        "submission_repo": submission_repo_identifier(descriptor),
-        "submission_ref": sha,
-        "submission_public": submission_public,
-        "model": fields["model"],
-        "submitted_by": submitted_by,
-        "issue_number": issue_number,
-        "problem_ids": source_problem_ids(source_dir, generated_root),
-    }
-    if fields["production_description"] is not None:
-        metadata["production_description"] = fields["production_description"]
-    if publication_status is not None:
-        metadata["solution_publication_status"] = publication_status
-        if fields["solution_publication_date"] is not None:
-            metadata["solution_publication_date"] = fields[
-                "solution_publication_date"
-            ]
-    metadata_path = output_dir / "metadata.json"
-    metadata_path.parent.mkdir(parents=True, exist_ok=True)
-    metadata_path.write_text(
-        json.dumps(metadata, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    if not skip_clone:
-        shutil.rmtree(source_dir)
-    return metadata
 
 
 SERVER_INPUT_FIELDS = {
@@ -818,13 +668,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--event-path",
         type=pathlib.Path,
         default=None,
-        help="Path to the GitHub issue event payload JSON. "
+        help="Path to the GitHub workflow_dispatch event payload JSON. "
         "Defaults to $GITHUB_EVENT_PATH.",
     )
     parser.add_argument(
         "--server-dispatch",
         action="store_true",
-        help="Decode the strict workflow_dispatch inputs contract instead of an issue.",
+        required=True,
+        help="Decode the strict workflow_dispatch inputs contract (required).",
     )
     parser.add_argument(
         "--output-dir",
@@ -833,18 +684,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Directory to write source.tar.gz and metadata.json.",
     )
     parser.add_argument(
-        "--validate-issue-metadata-only",
-        action="store_true",
-        help="Validate issue-form metadata locally without fetching its source.",
-    )
-    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Skip the clone; only parse the URL and emit metadata.",
     )
-    parser.add_argument("--source-commit", help="Use this archived commit for issue submissions.")
-    parser.add_argument("--generated-root", type=pathlib.Path,
-                        help="Trusted pristine workspaces for issue-lane size selection.")
     return parser.parse_args(argv)
 
 
@@ -859,37 +702,18 @@ def main(argv: list[str] | None = None) -> int:
                 "No event payload path provided. Set $GITHUB_EVENT_PATH or pass --event-path."
             )
         event_payload = json.loads(event_path.read_text(encoding="utf-8"))
-        if args.validate_issue_metadata_only:
-            if args.server_dispatch:
-                raise FetchError(
-                    "--validate-issue-metadata-only cannot be used with "
-                    "--server-dispatch."
-                )
-            fields = validate_issue_metadata(event_payload)
-            print(f"validated issue metadata for model {fields['model']!r}")
-            return 0
         if args.output_dir is None:
             raise FetchError("--output-dir is required when fetching a submission.")
         app_token = os.environ.get("APP_INSTALLATION_TOKEN") or None
-        if args.server_dispatch:
-            inputs = event_payload.get("inputs")
-            if not isinstance(inputs, dict):
-                raise FetchError("server dispatch payload is missing inputs")
-            metadata = fetch_server_submission(
-                inputs=inputs,
-                output_dir=args.output_dir,
-                app_token=app_token,
-                skip_clone=args.dry_run,
-            )
-        else:
-            metadata = fetch_submission(
-                event_payload=event_payload,
-                output_dir=args.output_dir,
-                app_token=app_token,
-                skip_clone=args.dry_run,
-                source_commit=args.source_commit,
-                generated_root=args.generated_root,
-            )
+        inputs = event_payload.get("inputs")
+        if not isinstance(inputs, dict):
+            raise FetchError("server dispatch payload is missing inputs")
+        metadata = fetch_server_submission(
+            inputs=inputs,
+            output_dir=args.output_dir,
+            app_token=app_token,
+            skip_clone=args.dry_run,
+        )
     except FetchError as exc:
         print(str(exc), file=sys.stderr)
         return 1

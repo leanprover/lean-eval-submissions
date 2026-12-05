@@ -82,10 +82,9 @@ class PrepareBenchmarkToolchainTests(unittest.TestCase):
         self.assertLess(select, build)
         self.assertLess(build, regenerate)
         self.assertLess(regenerate, unpack)
-        for workflow in ["submission.yml", "server-archive.yml"]:
-            content = (ROOT / ".github/workflows" / workflow).read_text()
-            self.assertIn("toolchain: ${{ steps.toolchain.outputs.toolchain || steps.benchmark.outputs.toolchain }}", content)
-            self.assertIn("--metadata /tmp/archive-fetch/metadata.json --archive", content)
+        content = (ROOT / ".github/workflows/server-archive.yml").read_text()
+        self.assertIn("toolchain: ${{ steps.toolchain.outputs.toolchain || steps.benchmark.outputs.toolchain }}", content)
+        self.assertIn("--metadata /tmp/archive-fetch/metadata.json --archive", content)
 
 
 if __name__ == "__main__":
