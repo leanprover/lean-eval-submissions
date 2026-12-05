@@ -463,12 +463,38 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         record = self.text.split("\n  record:", 1)[1].split("\n  result_state:", 1)[0]
         self.assertIn("'staging-results' || 'main'", record)
         self.assertIn('push origin "HEAD:$RESULTS_BRANCH"', record)
-        self.assertIn("scripts/build_result_receipt.py", record)
+        self.assertIn("scripts/build_server_result_receipt.py", record)
+        self.assertNotIn("scripts/build_result_receipt.py", record)
         self.assertIn("name: submission-result-completion", record)
         self.assertIn(
             "if: github.event_name == 'issues' || inputs.callback_environment == 'production'",
             record,
         )
+
+    def test_result_receipt_requires_matching_provenance(self) -> None:
+        record = self.text.split("\n  record:", 1)[1].split("\n  result_state:", 1)[0]
+        start = record.index("- name: Build exact Results receipt")
+        end = record.index("- name: Upload source-free Results receipt")
+        receipt_steps = record[start:end]
+        self.assertIn(
+            "BENCHMARK_COMMIT: ${{ needs.evaluate.outputs.benchmark_commit }}",
+            receipt_steps,
+        )
+        self.assertIn('--benchmark-commit "$BENCHMARK_COMMIT"', receipt_steps)
+        self.assertIn("--disposition-output /tmp/result-disposition.json", receipt_steps)
+        self.assertIn('if [ "$status" -eq 3 ]; then', receipt_steps)
+        self.assertIn('test "$status" -eq 0', receipt_steps)
+        self.assertIn("name: submission-result-disposition", receipt_steps)
+        not_bound = "if: steps.result_receipt.outputs.disposition == 'existing_result_not_bound'"
+        self.assertEqual(receipt_steps.count(not_bound), 2)
+        self.assertLess(
+            receipt_steps.index("name: submission-result-disposition"),
+            receipt_steps.index("- name: Require operator reconciliation"),
+        )
+        # A non-binding disposition never marks a receipt ready for State.
+        disposition_branch = receipt_steps.split('if [ "$status" -eq 3 ]; then', 1)[1]
+        disposition_branch = disposition_branch.split("fi\n", 1)[0]
+        self.assertNotIn("ready=true", disposition_branch)
 
     def test_record_waits_on_archive(self) -> None:
         # Policy: a recorded leaderboard entry implies a durable

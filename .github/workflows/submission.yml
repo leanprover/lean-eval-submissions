@@ -1219,6 +1219,7 @@ jobs:
         id: result_receipt
         if: steps.accepted_result.outputs.accepted == 'true'
         env:
+          BENCHMARK_COMMIT: ${{ needs.evaluate.outputs.benchmark_commit }}
           DECLARED_MODEL: ${{ inputs.declared_model }}
           PROBLEM_ID: ${{ inputs.problem_id }}
           STATEMENT_REVISION: ${{ inputs.statement_revision }}
@@ -1228,7 +1229,12 @@ jobs:
           set -euo pipefail
           occurred_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
           result_commit=$(git -C results-store rev-parse HEAD)
-          python code/scripts/build_result_receipt.py \
+          # A receipt binds only a row whose intake, submission ID and
+          # benchmark commit record this run. An existing row with the same
+          # result ID but other provenance (for example an issue-lane row)
+          # yields a source-free non-binding disposition and no receipt.
+          status=0
+          python code/scripts/build_server_result_receipt.py \
             --results-file "results-store/results/${SUBMITTED_BY}.json" \
             --results-root results-store \
             --submission-id "$SUBMISSION_ID" \
@@ -1236,11 +1242,42 @@ jobs:
             --declared-model "$DECLARED_MODEL" \
             --problem-id "$PROBLEM_ID" \
             --statement-revision "$STATEMENT_REVISION" \
+            --benchmark-commit "$BENCHMARK_COMMIT" \
             --result-branch "$RESULTS_BRANCH" \
             --result-commit "$result_commit" \
             --occurred-at "$occurred_at" \
-            --output /tmp/result-completion.json
+            --output /tmp/result-completion.json \
+            --disposition-output /tmp/result-disposition.json || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "disposition=existing_result_not_bound" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Existing Results row not bound"
+              echo
+              echo "The accepted result ID already has a Results row that does not record this submission. No result receipt was emitted."
+              echo
+              echo '```json'
+              cat /tmp/result-disposition.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$status" -eq 0
           echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload non-binding Results disposition
+        if: steps.result_receipt.outputs.disposition == 'existing_result_not_bound'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: submission-result-disposition
+          path: /tmp/result-disposition.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Require operator reconciliation of the non-binding disposition
+        if: steps.result_receipt.outputs.disposition == 'existing_result_not_bound'
+        run: |
+          echo "::error title=Existing Results row not bound::The result ID already has a Results row with different provenance; see the submission-result-disposition artifact."
+          exit 1
 
       - name: Upload source-free Results receipt
         if: steps.result_receipt.outputs.ready == 'true'
