@@ -9,6 +9,14 @@ A cgroup OOM kill ends the evaluation immediately. Lake comparator runs every
 configured kernel even after one has failed, so without this a NanoDa OOM kill
 is followed by hours of Lean kernel checking whose verdict cannot change the
 already failed outcome.
+
+On a shared host (`--shared-host`, the BAIF slots) the job's own cgroup carries
+the attempt's memory limit. Reaching that limit raises the cgroup's `oom`
+counter as well as `oom_kill`, which is the submission's own `out_of_memory`.
+A kill while `oom` stays unchanged came from outside the attempt (the shared
+slice limit or host-wide OOM under load) and is reported as
+`host_memory_pressure`, an infrastructure failure that is retried rather than
+escalated or charged to the submission.
 """
 from __future__ import annotations
 
@@ -36,23 +44,37 @@ RESOURCE_ERROR = re.compile(
 )
 
 
-def oom_count() -> int:
-    """Read the process's cgroup and the namespace root, if available."""
-    paths = {pathlib.Path('/sys/fs/cgroup/memory.events')}
+def own_cgroup_events() -> pathlib.Path | None:
     try:
         for line in pathlib.Path('/proc/self/cgroup').read_text().splitlines():
             if line.startswith('0::'):
-                paths.add(pathlib.Path('/sys/fs/cgroup') / line[3:].lstrip('/') / 'memory.events')
+                return pathlib.Path('/sys/fs/cgroup') / line[3:].lstrip('/') / 'memory.events'
     except OSError:
         pass
-    count = 0
-    for path in paths:
-        try:
-            values = dict(line.split() for line in path.read_text().splitlines())
-            count = max(count, int(values.get('oom_kill', '0')))
-        except (OSError, ValueError):
-            pass
-    return count
+    return None
+
+
+def _event(path: pathlib.Path, name: str) -> int:
+    try:
+        values = dict(line.split() for line in path.read_text().splitlines())
+        return int(values.get(name, '0'))
+    except (OSError, ValueError):
+        return 0
+
+
+def oom_count() -> int:
+    """Read the process's cgroup and the namespace root, if available."""
+    paths = {pathlib.Path('/sys/fs/cgroup/memory.events')}
+    own = own_cgroup_events()
+    if own is not None:
+        paths.add(own)
+    return max(_event(path, 'oom_kill') for path in paths)
+
+
+def limit_oom_count() -> int:
+    """How often the job's own cgroup (or a descendant) reached its memory limit."""
+    own = own_cgroup_events()
+    return 0 if own is None else _event(own, 'oom')
 
 
 def all_attempts_passed(summary: pathlib.Path | None) -> bool:
@@ -83,8 +105,10 @@ def _stop_on_oom(child: subprocess.Popen, before: int, poll_seconds: float,
 
 
 def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = None,
-        summary: pathlib.Path | None = None, oom_poll_seconds: float | None = None) -> int:
+        summary: pathlib.Path | None = None, oom_poll_seconds: float | None = None,
+        shared_host: bool = False) -> int:
     before = oom_count()
+    limit_before = limit_oom_count()
     resource_diagnostic = False
     if timeout_seconds is not None or oom_poll_seconds is not None:
         # GNU timeout terminates the process group, including descendants that
@@ -121,7 +145,11 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
     killed = code in {-9, -15, 137, 143}
     oom = stopped.is_set() or oom_count() > before
     timed_out = timeout_seconds is not None and code == 124 and not stopped.is_set()
-    reason = ('evaluation_timeout' if timed_out else 'out_of_memory' if oom
+    if oom and shared_host and limit_oom_count() <= limit_before:
+        oom_reason = 'host_memory_pressure'
+    else:
+        oom_reason = 'out_of_memory'
+    reason = ('evaluation_timeout' if timed_out else oom_reason if oom
               else 'process_killed' if killed else 'resource_diagnostic' if resource_diagnostic else None)
     # Submitted code can print resource-looking text. A completed, fully
     # successful evaluation takes precedence over those heuristic signals.
@@ -139,6 +167,8 @@ def main() -> int:
     parser.add_argument('--summary', type=pathlib.Path, help='trusted evaluation summary')
     parser.add_argument('--oom-poll-seconds', type=float, default=DEFAULT_OOM_POLL_SECONDS,
                         help='stop at the first new cgroup OOM kill; 0 disables')
+    parser.add_argument('--shared-host', action='store_true',
+                        help='the job cgroup holds the attempt memory limit on a shared host')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
@@ -146,7 +176,7 @@ def main() -> int:
         parser.error('a command is required')
     seconds = None if args.deadline is None else args.deadline - int(time.time())
     poll = args.oom_poll_seconds if args.oom_poll_seconds > 0 else None
-    return run(command, args.report, seconds, args.summary, poll)
+    return run(command, args.report, seconds, args.summary, poll, args.shared_host)
 
 
 if __name__ == '__main__':

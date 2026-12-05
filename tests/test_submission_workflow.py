@@ -237,8 +237,14 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotIn("--retry 15", measurement)
         collect = self.attempt.split("      - name: Collect source-free acceptance measurements", 1)[1].split("      - name: Copy frozen metadata", 1)[0]
         self.assertIn("continue-on-error: true", collect)
-        self.assertIn("inputs.runner_tier", collect)
-        self.assertIn("32x64", collect)
+        # The runner class follows the runner that actually ran the attempt.
+        self.assertIn("steps.runner.outputs.runner_class", collect)
+        identify = self.attempt.split("      - name: Identify runner pool", 1)[1].split("      - name:", 1)[0]
+        for runner_class in ("namespace-ubuntu-24.04-amd64-16x32-lake-v1",
+                             "namespace-ubuntu-24.04-amd64-32x64-lake-v1",
+                             "github-ubuntu-24.04-4c16g-lake-v1",
+                             'runner_class="baif-c8a-16c${memory,,}-lake-v1"'):
+            self.assertIn(runner_class, identify)
 
     def test_evaluate_disables_unwritable_github_cache(self) -> None:
         # lean-action still fetches Mathlib's independent cache, but must not

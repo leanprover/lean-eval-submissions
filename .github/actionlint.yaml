@@ -16,5 +16,8 @@ self-hosted-runner:
     - nscloud-ubuntu-24.04-amd64-32x64-with-features
     - nscloud-ubuntu-24.04-amd64-16x32-with-features
     - namespace-features:container.privileged=true
+    # Self-hosted BAIF evaluation slots (scripts/evaluate_runner_pool.py).
+    - lean-eval-baif-standard
+    - lean-eval-baif-large
     - windows-latest-large
     - windows-2022-large

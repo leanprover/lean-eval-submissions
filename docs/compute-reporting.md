@@ -46,9 +46,13 @@ omit the new cached-input field.
 
 The measurement series includes the toolchain Git commit (which locks the bundled
 comparator, exporter and checkers), the exact bubblewrap binary SHA256, architecture,
-runner class and cache policy. Standard attempts use
-`namespace-ubuntu-24.04-amd64-16x32-lake-v1`; larger-runner retries use
-`namespace-ubuntu-24.04-amd64-32x64-lake-v1`. Bump the corresponding class when
+runner class and cache policy. The class names the runner that actually ran
+the attempt: `baif-c8a-16c64g-lake-v1` (BAIF standard slot),
+`baif-c8a-16c128g-lake-v1` (BAIF large slot),
+`github-ubuntu-24.04-4c16g-lake-v1` (GitHub-hosted fallback),
+`namespace-ubuntu-24.04-amd64-16x32-lake-v1` and
+`namespace-ubuntu-24.04-amd64-32x64-lake-v1` (Namespace). Measurements from
+different classes are separate series. Bump the corresponding class when
 its runner or phase semantics change. The exact
 workflow commit and run/attempt are retained as evidence. Wall time is visibly
 marked **very noisy**. Instruction counts also depend on architecture and setup.

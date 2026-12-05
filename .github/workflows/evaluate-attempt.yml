@@ -43,33 +43,103 @@ on:
       LEAN_EVAL_BOT_CLIENT_ID: {required: true}
       LEAN_EVAL_BOT_PRIVATE_KEY: {required: true}
     outputs:
+      # `true` or `false` once the attempt's runner recorded an outcome. Empty
+      # when the attempt was held or its runner was lost: an infrastructure
+      # failure, never a verdict on the submission.
       succeeded:
         value: ${{ jobs.evaluate.outputs.succeeded }}
+      # `true` when a shared host killed evaluation processes for memory the
+      # attempt did not exceed itself (see run_with_resource_report.py).
+      infrastructure_failure:
+        value: ${{ jobs.evaluate.outputs.infrastructure_failure }}
+      # The run attempt whose runner recorded `succeeded`. Later jobs accept
+      # only evidence from this attempt, never an older same-named artifact.
+      run_attempt:
+        value: ${{ jobs.evaluate.outputs.run_attempt }}
 jobs:
+  # The repository variable EVALUATE_RUNNER_POOL selects the runners (see
+  # scripts/evaluate_runner_pool.py, which renders both expressions below).
+  # A tier the current pool does not serve fails here, so `evaluate` is
+  # skipped and the caller holds the submission without recording anything.
+  # Re-running this job re-reads the variable; the runner-pool watchdog does
+  # that when a pool can serve the attempt again.
+  runner_pool:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require a runner pool for this tier
+        env:
+          RUNNER_POOL: ${{ vars.EVALUATE_RUNNER_POOL }}
+          RUNNER_TIER: ${{ inputs.runner_tier }}
+          SERVED: ${{ (vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'large') || (vars.EVALUATE_RUNNER_POOL == 'baif-degraded' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'github' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'large') }}
+        run: |
+          if [ "$SERVED" != true ]; then
+            echo "::error::EVALUATE_RUNNER_POOL='$RUNNER_POOL' does not serve $RUNNER_TIER attempts; holding this submission for an operator or the runner-pool watchdog"
+            exit 1
+          fi
+          echo "EVALUATE_RUNNER_POOL='$RUNNER_POOL' serves $RUNNER_TIER attempts"
+
   evaluate:
+    needs: runner_pool
+    # Repeat the admission check: the variable can change between the jobs.
+    if: ${{ (vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'large') || (vars.EVALUATE_RUNNER_POOL == 'baif-degraded' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'github' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'standard') || (vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'large') }}
     # The caller decides the final outcome after the optional retry. An
     # exhausted standard attempt must not make a successful retry's run red.
     continue-on-error: true
-    # A full-day large attempt requires Namespace's 24-hour instance entitlement.
-    # Keep the standard attempt at six hours.
-    runs-on:
-      - ${{ inputs.runner_tier == 'large' && 'nscloud-ubuntu-24.04-amd64-32x64-with-features' || 'nscloud-ubuntu-24.04-amd64-16x32-with-features' }}
-      - namespace-features:container.privileged=true
+    runs-on: ${{ fromJSON(vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'standard' && '["self-hosted","lean-eval-baif-standard"]' || vars.EVALUATE_RUNNER_POOL == 'baif' && inputs.runner_tier == 'large' && '["self-hosted","lean-eval-baif-large"]' || vars.EVALUATE_RUNNER_POOL == 'baif-degraded' && inputs.runner_tier == 'standard' && '["ubuntu-24.04"]' || vars.EVALUATE_RUNNER_POOL == 'github' && inputs.runner_tier == 'standard' && '["ubuntu-24.04"]' || vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'standard' && '["nscloud-ubuntu-24.04-amd64-16x32-with-features","namespace-features:container.privileged=true"]' || vars.EVALUATE_RUNNER_POOL == 'namespace' && inputs.runner_tier == 'large' && '["nscloud-ubuntu-24.04-amd64-32x64-with-features","namespace-features:container.privileged=true"]' || '["ubuntu-26.04"]') }}
+    # Self-hosted BAIF slots enforce 370/1450 minutes from job start, after
+    # these limits. GitHub-hosted runners serve only standard attempts, inside
+    # their six-hour job limit.
     timeout-minutes: ${{ inputs.runner_tier == 'large' && 1440 || 360 }}
     permissions:
       contents: read
     outputs:
       succeeded: ${{ steps.outcome.outputs.succeeded }}
+      infrastructure_failure: ${{ steps.outcome.outputs.infrastructure_failure }}
+      run_attempt: ${{ steps.outcome.outputs.run_attempt }}
     steps:
       - name: Set evaluation deadline
         id: deadline
         # Count setup in the budget and leave time to upload source-free results.
-        # The large attempt must finish before Namespace's 24-hour instance limit.
+        # The large attempt must finish inside the 24-hour job limit.
         env:
           EVALUATION_MINUTES: ${{ inputs.runner_tier == 'large' && 1410 || 358 }}
         run: |
           echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" >> "$GITHUB_OUTPUT"
           echo "epoch=$(($(date +%s) + EVALUATION_MINUTES * 60))" >> "$GITHUB_OUTPUT"
+
+      - name: Identify runner pool
+        id: runner
+        # Decided from the runner itself, not from the repository variable,
+        # which can change while a job waits in the queue. BAIF slots export
+        # LEAN_EVAL_BAIF_SLOT and LEAN_EVAL_BAIF_MEMORY_MAX into every job.
+        env:
+          RUNNER_TIER: ${{ inputs.runner_tier }}
+        run: |
+          set -euo pipefail
+          if [ -n "${LEAN_EVAL_BAIF_SLOT:-}" ]; then
+            memory="${LEAN_EVAL_BAIF_MEMORY_MAX:?BAIF slot without a memory limit}"
+            if [[ ! "$memory" =~ ^[0-9]+G$ ]]; then
+              echo "unexpected BAIF memory limit" >&2
+              exit 1
+            fi
+            pool=baif
+            runner_class="baif-c8a-16c${memory,,}-lake-v1"
+          elif [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+            pool=github
+            runner_class=github-ubuntu-24.04-4c16g-lake-v1
+          else
+            pool=namespace
+            case "$RUNNER_TIER" in
+              standard) runner_class=namespace-ubuntu-24.04-amd64-16x32-lake-v1 ;;
+              large) runner_class=namespace-ubuntu-24.04-amd64-32x64-lake-v1 ;;
+              *) exit 1 ;;
+            esac
+          fi
+          echo "pool=$pool" >> "$GITHUB_OUTPUT"
+          echo "runner_class=$runner_class" >> "$GITHUB_OUTPUT"
+          echo "Runner pool: $pool ($runner_class)"
 
       - name: Assert immutable server workflow ref
         env:
@@ -163,8 +233,9 @@ jobs:
           owner: ${{ steps.owner.outputs.owner }}
 
       - name: Clean evaluation scratch dirs
-        # A no-op on the ephemeral hosted runners this workflow targets,
-        # where /tmp starts empty. Kept as defence in depth: on any runner
+        # A no-op on the ephemeral runners this workflow targets, where /tmp
+        # starts empty (BAIF recreates each slot's disk image per job). Kept
+        # as defence in depth: on any runner
         # that persisted /tmp across jobs, stale scratch state would break
         # fetch's checkout ("untracked working tree files would be
         # overwritten ... Aborting") and could leak one submission's source
@@ -172,6 +243,8 @@ jobs:
         run: rm -rf /tmp/fetch-out /tmp/submission-src /tmp/evaluate-out
 
       - name: Free disk space for Mathlib cache
+        # Needs root. BAIF slots have no sudo and a fresh 150-250 GB volume.
+        if: steps.runner.outputs.pool != 'baif'
         # Standard runners ship with ~14GB free; Mathlib unpacked is
         # several GB and we hold it twice (repo root + per-workspace).
         # Strip Android, .NET, Haskell, and other preinstalled caches we
@@ -280,9 +353,15 @@ jobs:
       - name: Install bubblewrap for Lake comparator
         if: steps.configuration.outputs.rejected != 'true'
         id: bwrap
+        env:
+          RUNNER_POOL: ${{ steps.runner.outputs.pool }}
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes meson ninja-build libcap-dev
+          # BAIF preinstalls the build dependencies and has no sudo. Its
+          # per-slot AppArmor profile already admits exactly this bwrap path.
+          if [ "$RUNNER_POOL" != baif ]; then
+            sudo apt-get update
+            sudo apt-get install --yes meson ninja-build libcap-dev
+          fi
           bash scripts/install_bwrap.sh "$RUNNER_TEMP/lean-eval-bwrap"
           echo "path=$RUNNER_TEMP/lean-eval-bwrap/bwrap" >> "$GITHUB_OUTPUT"
 
@@ -314,6 +393,7 @@ jobs:
           rm /tmp/fetch-out/source.tar.gz
 
       - name: Run evaluate_submission.py
+        id: evaluation
         if: steps.configuration.outputs.rejected != 'true'
         # Sharing the benchmark repo's .lake/packages tree across every
         # per-submission workspace lets each workspace reuse Mathlib
@@ -330,7 +410,14 @@ jobs:
           PROBLEM_ID: ${{ inputs.problem_id }}
           STATEMENT_REVISION: ${{ inputs.statement_revision }}
           COMPARATOR_BWRAP: ${{ steps.bwrap.outputs.path }}
+          RUNNER_POOL: ${{ steps.runner.outputs.pool }}
         run: |
+          # On a shared host, tell the submission's own memory limit apart
+          # from kills caused by other tenants or the shared slice.
+          SHARED_HOST_ARGS=()
+          if [ "$RUNNER_POOL" = baif ]; then
+            SHARED_HOST_ARGS+=(--shared-host)
+          fi
           EVALUATION_ARGS=(
             --source-dir /tmp/submission-src
             --generated-root lean-eval/generated
@@ -345,7 +432,8 @@ jobs:
           python scripts/run_with_resource_report.py \
             --deadline '${{ steps.deadline.outputs.epoch }}' \
             --summary /tmp/evaluate-out/summary.json \
-            --report /tmp/evaluate-out/resource-report.json -- \
+            --report /tmp/evaluate-out/resource-report.json \
+            "${SHARED_HOST_ARGS[@]}" -- \
             python scripts/evaluate_submission.py "${EVALUATION_ARGS[@]}"
 
       - name: Freeze trusted evaluation terminal receipt
@@ -384,14 +472,10 @@ jobs:
         if: success() && steps.configuration.outputs.rejected != 'true'
         continue-on-error: true
         env:
-          RUNNER_TIER: ${{ inputs.runner_tier }}
+          RUNNER_CLASS: ${{ steps.runner.outputs.runner_class }}
         run: |
-          case "$RUNNER_TIER" in
-            standard) runner_class=namespace-ubuntu-24.04-amd64-16x32-lake-v1 ;;
-            large) runner_class=namespace-ubuntu-24.04-amd64-32x64-lake-v1 ;;
-            *) exit 1 ;;
-          esac
-          python scripts/collect_acceptance_metrics.py --metrics-dir /tmp/acceptance-metrics --results /tmp/evaluate-out/results.json --runner-class "$runner_class" --output /tmp/evaluate-out/build-measurements.json
+          test -n "$RUNNER_CLASS"
+          python scripts/collect_acceptance_metrics.py --metrics-dir /tmp/acceptance-metrics --results /tmp/evaluate-out/results.json --runner-class "$RUNNER_CLASS" --output /tmp/evaluate-out/build-measurements.json
 
       - name: Copy frozen metadata through to record
         if: always()
@@ -412,9 +496,25 @@ jobs:
         if: always()
         env:
           STATUS: ${{ job.status }}
+          RUNNER_POOL: ${{ steps.runner.outputs.pool }}
+          EVALUATION_OUTCOME: ${{ steps.evaluation.outcome }}
         run: |
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [ "$STATUS" = success ]; then
             echo "succeeded=true" >> "$GITHUB_OUTPUT"
           else
             echo "succeeded=false" >> "$GITHUB_OUTPUT"
           fi
+          infrastructure_failure=false
+          report=/tmp/evaluate-out/resource-report.json
+          # On a shared host, an evaluation that ended without its report
+          # means the wrapper itself was killed: never a verdict.
+          if [ "$RUNNER_POOL" = baif ] && [ ! -f "$report" ] &&
+              { [ "$EVALUATION_OUTCOME" = failure ] || [ "$EVALUATION_OUTCOME" = cancelled ]; }; then
+            infrastructure_failure=true
+          fi
+          if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_memory_pressure")' \
+              "$report" 2>/dev/null; then
+            infrastructure_failure=true
+          fi
+          echo "infrastructure_failure=$infrastructure_failure" >> "$GITHUB_OUTPUT"

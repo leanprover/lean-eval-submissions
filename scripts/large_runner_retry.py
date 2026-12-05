@@ -3,6 +3,11 @@
 
 Run on a trusted runner after standard evaluation. The resource report and
 GitHub step status suffice; no submitted log text is parsed by this controller.
+
+An infrastructure failure of the standard attempt (held because no runner pool
+serves it, runner lost, or killed by a shared host under memory pressure) is
+neither a resource failure of the submission nor a reason to escalate: the
+attempt is retried on the same tier by the runner-pool watchdog instead.
 """
 from __future__ import annotations
 
@@ -42,7 +47,38 @@ def resource_failure(job: dict, report: dict | None) -> str | None:
     return None
 
 
-def decide(login: str, entries: object, job: dict, report: dict | None = None) -> dict:
+def infrastructure_failure(succeeded: str | None, infrastructure: str | None) -> bool:
+    """The attempt's runner never recorded an outcome, or reported host pressure.
+
+    `succeeded` is the attempt's reusable-workflow output, written by an
+    `always()` step on the runner itself. It is empty exactly when the attempt
+    was held or its runner disappeared before the job finished.
+    """
+    if succeeded is None:
+        return False
+    return succeeded not in {'true', 'false'} or infrastructure == 'true'
+
+
+def receipt_from(receipt: pathlib.Path | None, run_attempt: str) -> bool:
+    try:
+        value = json.loads(receipt.read_text()) if receipt else None
+    except (OSError, ValueError):
+        return False
+    return isinstance(value, dict) and str(value.get('workflow_run_attempt')) == run_attempt
+
+
+def decide(login: str, entries: object, job: dict, report: dict | None = None,
+           infrastructure: bool = False) -> dict:
+    if infrastructure:
+        return {
+            'retry': False,
+            'resource_reason': None,
+            'allowlist_required': False,
+            'infrastructure_failure': True,
+            'message': ('The evaluation runner failed or was unavailable. This is not a '
+                        'verdict on the submission; it will be evaluated again '
+                        'automatically.'),
+        }
     reason = resource_failure(job, report)
     allowed = reason is not None and allowlisted(login, entries)
     blocked = reason is not None and not allowed
@@ -50,8 +86,9 @@ def decide(login: str, entries: object, job: dict, report: dict | None = None) -
         'retry': reason is not None and allowed,
         'resource_reason': reason,
         'allowlist_required': blocked,
+        'infrastructure_failure': False,
         'message': ALLOWLIST_MESSAGE if blocked else (
-            'Retrying once on a larger runner (32 CPUs / 64 GB RAM).'
+            'Retrying once on a larger runner.'
             if reason else ''
         ),
     }
@@ -64,16 +101,30 @@ def main() -> int:
     parser.add_argument('--jobs', type=pathlib.Path, required=True)
     parser.add_argument('--report', type=pathlib.Path)
     parser.add_argument('--output', type=pathlib.Path, required=True)
+    parser.add_argument('--standard-succeeded',
+                        help="the standard attempt's `succeeded` output, possibly empty")
+    parser.add_argument('--standard-infrastructure-failure', default='')
+    parser.add_argument('--receipt', type=pathlib.Path,
+                        help="the standard attempt's evaluation-terminal.json")
+    parser.add_argument('--expected-run-attempt',
+                        help='run attempt that produced the standard outcome')
     args = parser.parse_args()
+    infrastructure = infrastructure_failure(args.standard_succeeded,
+                                            args.standard_infrastructure_failure)
     jobs = json.loads(args.jobs.read_text())['jobs']
-    job = next((job for job in jobs if job['name'].startswith('evaluate_standard /')), {})
+    job = next((job for job in jobs if job['name'] == 'evaluate_standard / evaluate'), {})
     report = (json.loads(args.report.read_text())
               if args.report and args.report.is_file() else None)
-    entries = json.loads(args.allowlist.read_text()) if resource_failure(job, report) else []
-    result = decide(args.submitter, entries, job, report)
+    if args.expected_run_attempt is not None and not receipt_from(args.receipt, args.expected_run_attempt):
+        # An older attempt's same-named artifact says nothing about this one.
+        report = None
+    entries = (json.loads(args.allowlist.read_text())
+               if not infrastructure and resource_failure(job, report) else [])
+    result = decide(args.submitter, entries, job, report, infrastructure)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     print('retry=' + str(result['retry']).lower())
     print('allowlist_required=' + str(result['allowlist_required']).lower())
+    print('infrastructure_failure=' + str(result['infrastructure_failure']).lower())
     return 0
 
 

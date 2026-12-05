@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
-from large_runner_retry import allowlisted, decide  # noqa: E402
+from large_runner_retry import allowlisted, decide, infrastructure_failure, receipt_from  # noqa: E402
 import run_with_resource_report  # noqa: E402
 
 
@@ -158,29 +158,155 @@ class RetryTests(unittest.TestCase):
             )
             self.assertEqual(code, 75)
 
+    def test_infrastructure_failure_never_escalates_or_requests_access(self) -> None:
+        # A held attempt or a lost runner leaves `succeeded` empty; shared-host
+        # memory pressure sets the infrastructure flag. Neither is the
+        # submission's fault, so neither buys a larger runner nor asks for the
+        # allowlist, whatever the step conclusions or resource report say.
+        for succeeded, flag in (('', ''), ('', 'false'), ('false', 'true')):
+            self.assertTrue(infrastructure_failure(succeeded, flag))
+            for entries in ([], ['alice']):
+                result = decide('alice', entries, job('failure', 'cancelled'),
+                                {'resource_reason': 'out_of_memory'},
+                                infrastructure_failure(succeeded, flag))
+                self.assertFalse(result['retry'])
+                self.assertFalse(result['allowlist_required'])
+                self.assertTrue(result['infrastructure_failure'])
+        for succeeded in ('true', 'false'):
+            self.assertFalse(infrastructure_failure(succeeded, 'false'))
+        # Older callers that pass no attempt output keep the old behaviour.
+        self.assertFalse(infrastructure_failure(None, ''))
+
+    def test_cli_reports_infrastructure_without_reading_the_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / 'jobs.json').write_text(json.dumps({'jobs': [job('failure', 'cancelled')]}))
+            (root / 'allowlist.json').write_text('not json')
+            result = subprocess.run([
+                sys.executable, str(ROOT / 'scripts/large_runner_retry.py'),
+                '--submitter', 'alice', '--allowlist', str(root / 'allowlist.json'),
+                '--jobs', str(root / 'jobs.json'), '--output', str(root / 'decision.json'),
+                '--standard-succeeded', '', '--standard-infrastructure-failure', '',
+            ], capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout.split(), [
+                'retry=false', 'allowlist_required=false', 'infrastructure_failure=true'])
+
+    def test_cli_ignores_another_attempts_report_and_the_runner_pool_job(self) -> None:
+        report = {'resource_exhausted': True, 'resource_reason': 'out_of_memory'}
+        for attempt, expected in (('2', 'retry=true'), ('3', 'retry=false')):
+            with tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                # The runner_pool job sorts first and failed; only the
+                # evaluate job's conclusion counts.
+                pool = {'name': 'evaluate_standard / runner_pool', 'conclusion': 'success', 'steps': []}
+                (root / 'jobs.json').write_text(json.dumps({'jobs': [pool, job('failure', 'failure')]}))
+                (root / 'allowlist.json').write_text(json.dumps(['alice']))
+                (root / 'report.json').write_text(json.dumps(report))
+                (root / 'receipt.json').write_text(json.dumps({'workflow_run_attempt': 2}))
+                result = subprocess.run([
+                    sys.executable, str(ROOT / 'scripts/large_runner_retry.py'),
+                    '--submitter', 'alice', '--allowlist', str(root / 'allowlist.json'),
+                    '--jobs', str(root / 'jobs.json'), '--report', str(root / 'report.json'),
+                    '--output', str(root / 'decision.json'),
+                    '--standard-succeeded', 'false', '--standard-infrastructure-failure', 'false',
+                    '--receipt', str(root / 'receipt.json'), '--expected-run-attempt', attempt,
+                ], capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.split()[0], expected, attempt)
+
+    def test_receipt_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = pathlib.Path(directory) / 'receipt.json'
+            self.assertFalse(receipt_from(receipt, '1'))
+            self.assertFalse(receipt_from(None, '1'))
+            receipt.write_text('{')
+            self.assertFalse(receipt_from(receipt, '1'))
+            receipt.write_text(json.dumps({'workflow_run_attempt': 1}))
+            self.assertTrue(receipt_from(receipt, '1'))
+            self.assertFalse(receipt_from(receipt, '2'))
+
+    def test_shared_host_tells_own_limit_from_external_memory_pressure(self) -> None:
+        # BAIF: the job cgroup holds the attempt's limit. Its `oom` counter
+        # grows only when the attempt reaches that limit itself.
+        cases = (
+            # A kill without a limit hit came from the slice or the host.
+            (True, [0, 0], 'host_memory_pressure'),
+            # The attempt reached its own limit.
+            (True, [0, 1], 'out_of_memory'),
+            # Elsewhere the whole machine is the attempt's limit.
+            (False, [0, 0], 'out_of_memory'),
+        )
+        for shared_host, limit, expected in cases:
+            limit_counts = iter(limit)
+            with tempfile.TemporaryDirectory() as directory:
+                report = pathlib.Path(directory) / 'report.json'
+                with patch.object(run_with_resource_report, 'oom_count', side_effect=[0, 1]), \
+                        patch.object(run_with_resource_report, 'limit_oom_count',
+                                     side_effect=lambda: next(limit_counts, limit[-1])):
+                    code = run_with_resource_report.run(
+                        [sys.executable, '-c', 'pass'], report, shared_host=shared_host)
+                self.assertEqual(code, 75)
+                self.assertEqual(json.loads(report.read_text())['resource_reason'], expected)
+
+    def test_limit_counter_reads_the_job_cgroup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            events = pathlib.Path(directory) / 'memory.events'
+            events.write_text('low 0\nhigh 3\nmax 2\noom 2\noom_kill 5\noom_group_kill 0\n')
+            with patch.object(run_with_resource_report, 'own_cgroup_events', return_value=events):
+                self.assertEqual(run_with_resource_report.limit_oom_count(), 2)
+            with patch.object(run_with_resource_report, 'own_cgroup_events', return_value=None):
+                self.assertEqual(run_with_resource_report.limit_oom_count(), 0)
+
     def test_normalizer_selects_only_the_final_attempt(self) -> None:
         text = (ROOT / '.github/workflows/submission.yml').read_text()
         normalize = text.split('\n  evaluate:', 1)[1].split('\n  archive_server:', 1)[0]
-        script = normalize.split('        run: |\n', 1)[1]
-        script = '\n'.join(line[10:] for line in script.splitlines())
+
+        def step(name: str) -> str:
+            body = normalize.split(f'      - name: {name}\n', 1)[1].split('\n      - name:', 1)[0]
+            lines = []
+            for line in body.split('        run: |\n', 1)[1].splitlines():
+                if line.strip() and not line.startswith(' ' * 10):
+                    break
+                lines.append(line[10:])
+            return '\n'.join(lines)
+
+        classify = step("Classify the final attempt's infrastructure")
+        require = step('Require a completed final evaluation')
+        self.assertIn("if: steps.infrastructure.outputs.failure == 'true'",
+                      normalize.split('      - name: Hold for infrastructure retry\n', 1)[1])
         cases = [
             # Standard success, large skipped.
-            ('true', '', 'false', 'false', 'success', 0),
+            ('true', '', 'false', 'false', '', '', 'false', 0),
             # Failed standard then successful large: one successful outcome.
-            ('false', 'true', 'true', 'false', 'success', 0),
+            ('false', 'true', 'true', 'false', '', '', 'false', 0),
             # Neither failed attempt nor blocked escalation publishes a verdict.
-            ('false', 'false', 'true', 'false', 'success', 1),
-            ('true', '', 'false', 'true', 'success', 1),
-            ('true', '', 'false', 'false', 'failure', 0),
-            ('true', '', '', '', 'skipped', 0),
-            ('false', 'true', 'true', 'false', 'failure', 0),
+            ('false', 'false', 'true', 'false', '', '', 'false', 1),
+            ('true', '', 'false', 'true', '', '', 'false', 1),
+            ('true', '', '', '', '', '', 'false', 0),
+            # Held or lost standard runner: infrastructure, never a verdict.
+            ('', '', 'false', 'false', '', '', 'true', 1),
+            # Shared-host memory pressure on the standard attempt.
+            ('false', '', 'false', 'false', 'true', '', 'true', 1),
+            # Held or lost large runner after escalation.
+            ('false', '', 'true', 'false', '', '', 'true', 1),
+            ('false', 'false', 'true', 'false', '', 'true', 'true', 1),
+            # A standard pressure flag is irrelevant once the large attempt decided.
+            ('false', 'true', 'true', 'false', 'true', 'false', 'false', 0),
         ]
-        for standard, large, retry, blocked, decision_result, expected in cases:
-            env = {**os.environ, 'STANDARD_SUCCEEDED': standard, 'LARGE_SUCCEEDED': large,
-                   'RETRY': retry, 'ALLOWLIST_REQUIRED': blocked,
-                   'ESCALATION_RESULT': decision_result}
-            self.assertEqual(subprocess.run(['bash', '-e', '-c', script], env=env).returncode,
-                             expected)
+        for (standard, large, retry, blocked, standard_infra, large_infra,
+             expected_infra, expected) in cases:
+            with tempfile.TemporaryDirectory() as directory:
+                output = pathlib.Path(directory) / 'output'
+                env = {**os.environ, 'STANDARD_SUCCEEDED': standard, 'LARGE_SUCCEEDED': large,
+                       'RETRY': retry, 'ALLOWLIST_REQUIRED': blocked,
+                       'STANDARD_INFRASTRUCTURE_FAILURE': standard_infra,
+                       'LARGE_INFRASTRUCTURE_FAILURE': large_infra,
+                       'GITHUB_OUTPUT': str(output)}
+                subprocess.run(['bash', '-e', '-c', classify], env=env, check=True)
+                infra = output.read_text().strip().removeprefix('failure=')
+                self.assertEqual(infra, expected_infra, (standard, large, retry))
+                code = 1 if infra == 'true' else subprocess.run(
+                    ['bash', '-e', '-c', require], env=env).returncode
+                self.assertEqual(code, expected, (standard, large, retry, blocked))
         large = text.split('\n  evaluate_large:', 1)[1].split('\n  evaluate:', 1)[0]
         self.assertIn("needs.escalation.outputs.retry == 'true'", large)
         self.assertNotIn('evaluate_large', large.split('uses:', 1)[0])

@@ -221,6 +221,46 @@ The callback token and State credential are absent from the fetch/evaluate and
 archive jobs, and the callback endpoint remains available for in-flight jobs
 when public intake is disabled.
 
+### The BAIF runner
+
+With `EVALUATE_RUNNER_POOL=baif` the `evaluate` job runs on self-hosted slots
+of the BAIF machine, a shared host that also serves other projects' CI. There
+is no hypervisor boundary: isolation is a per-slot user, a hardened transient
+systemd unit, cgroups and bubblewrap's user namespaces. A kernel exploit from
+submitted Lean would therefore reach the other tenants; this risk was accepted
+when choosing BAIF. The host side (outside this repository) is responsible for:
+
+- **Ephemeral, repository-scoped runners.** One just-in-time runner registered
+  on this repository per job, labels `self-hosted` plus
+  `lean-eval-baif-standard` or `lean-eval-baif-large`, a fresh home and disk
+  image per job, every process of the slot user killed afterwards, and no
+  long-lived GitHub credential on the host.
+- **A job-started hook that admits only this job.** Repository
+  `leanprover/lean-eval-submissions`, event `workflow_dispatch`, ref
+  `refs/tags/lean-eval-dispatch/<GITHUB_SHA>`, workflow `submission.yml` at that
+  ref, job `evaluate`. Anything else kills the runner before any step, rather
+  than failing the hook (a failed hook would still run `if: always()` steps).
+- **Confinement of the job unit**: no sudo, no new privileges, other tenants'
+  paths, spools and credentials inaccessible, cloud metadata and private
+  networks unreachable, a memory limit per slot (64/128 GB) inside a 192 GB
+  slice, lowest CPU and IO weight, and the highest OOM score so that BAIF jobs
+  die first under memory pressure. The comparator sandbox exposes the visible
+  host filesystem read-only, so the unit's view of the host is also what
+  submitted Lean can read.
+- **A per-slot AppArmor profile** that grants only `userns`, and only to
+  `$RUNNER_TEMP/lean-eval-bwrap/bwrap`. `scripts/install_bwrap.sh` tests user
+  namespaces first and loads its own `lean-eval-bwrap` profile only on runners
+  where that test fails and sudo exists, so it never writes another tenant's
+  profile.
+
+On BAIF the workflow skips its root-only steps (freeing disk space and
+installing build packages). The `LEAN_EVAL_BOT_PRIVATE_KEY` secret reaches the
+job on BAIF as it does on any other runner; the fetch token stays step-scoped
+(§2). Losing the host, or losing jobs to load, is an infrastructure failure
+that records nothing and is retried (see
+[`docs/larger-runners.md`](docs/larger-runners.md)); the variable switches all
+evaluation away from BAIF without a code change.
+
 ## 4. Recording validations
 
 - **Schema validation.** `update_leaderboard.py` validates

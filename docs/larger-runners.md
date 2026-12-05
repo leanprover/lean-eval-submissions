@@ -1,8 +1,8 @@
-# Automatic larger-runner retries
+# Runner pools and automatic larger-runner retries
 
-Every submission starts on Namespace with 16 CPUs and 32 GB RAM. A resource
-failure during evaluation can trigger **one** fresh attempt with 32 CPUs and
-64 GB RAM. Both attempts use the same archived source identity, benchmark
+Every submission starts with a standard attempt. A resource failure during
+evaluation can trigger **one** fresh large attempt. Both attempts use the same
+archived source identity, benchmark
 commit, toolchain, and sandbox. The standard attempt has a six-hour job budget;
 the larger attempt has a 24-hour job budget. The final attempt alone
 supplies the State completion and leaderboard result. Both attempts retain
@@ -19,12 +19,99 @@ budgets include setup time. This leaves time to upload the resource report and
 turns an elapsed time limit into a normal retryable failure instead of a workflow
 cancellation.
 
-Namespace's workspace entitlement must permit 24-hour instances before using
-the full larger-attempt budget. Its published Business and Enterprise plans
-support up to 24 hours; Developer and Team plans have shorter instance limits.
-See [Namespace's plan comparison](https://namespace.so/pricing). The reserve
-also keeps result uploads before the instance lifetime limit and GitHub's
-24-hour `GITHUB_TOKEN` expiry.
+The reserve also keeps result uploads before GitHub's 24-hour `GITHUB_TOKEN`
+expiry.
+
+## Runner pools
+
+The repository variable `EVALUATE_RUNNER_POOL` selects the runners. The table
+lives in [`scripts/evaluate_runner_pool.py`](../scripts/evaluate_runner_pool.py),
+which also renders the `runs-on` and admission expressions of
+`evaluate-attempt.yml`.
+
+| Value | Standard attempt | Large attempt |
+| --- | --- | --- |
+| `baif` | BAIF slot, 16 CPUs / 64 GB (`self-hosted`, `lean-eval-baif-standard`) | BAIF slot, 16 CPUs / 128 GB (`self-hosted`, `lean-eval-baif-large`) |
+| `baif-degraded` | GitHub-hosted `ubuntu-24.04`, 4 CPUs / 16 GB | held |
+| `github` | GitHub-hosted `ubuntu-24.04`, 4 CPUs / 16 GB | held |
+| `namespace` | Namespace 16 CPUs / 32 GB | Namespace 32 CPUs / 64 GB |
+| `off`, unset, anything else | held | held |
+
+Unset means off: nothing is evaluated until an operator chooses a pool.
+`namespace` uses the shared leanprover Namespace workspace and is an explicit
+opt-in only. `baif-degraded` is written by the watchdog below; `github` is the
+same routing chosen by a human, which the watchdog never changes.
+
+A **held** attempt fails the attempt's `runner_pool` job before any runner is
+requested. The run then fails at "Hold for infrastructure retry" and records
+nothing in State, so the submission stays pending rather than failed.
+
+## Infrastructure failures
+
+An attempt is an infrastructure failure, never a verdict on the submission,
+when:
+
+- it was held;
+- its runner disappeared mid-job (BAIF reboot, the slot killed for load, network
+  loss). GitHub then fails the job ("The self-hosted runner lost communication
+  with the server", or "The runner has received a shutdown signal") without
+  running its `always()` steps, so the attempt's `succeeded` output stays empty;
+- on a BAIF slot, an evaluation process was OOM-killed while the job cgroup's
+  own `oom` counter did not grow: the shared slice limit or host-wide memory
+  pressure, not the attempt's own 64/128 GB limit
+  (`resource_reason: host_memory_pressure`). Reaching its own limit raises
+  `oom` and stays a genuine `out_of_memory`, which escalates as before;
+- on a BAIF slot, the evaluation step ended without its resource report (the
+  reporting wrapper itself was killed).
+
+Later jobs accept evidence only from the run attempt that produced the final
+outcome, so a re-run attempt that uploaded nothing never borrows an older
+attempt's same-named artifact.
+
+Infrastructure failures never escalate to the large tier, never ask for the
+allowlist, and never reach `evaluation_state`, so State records no outcome.
+
+## Runner-pool watchdog
+
+`.github/workflows/evaluation-runner-watchdog.yml` runs every five minutes on
+`main` ([`scripts/evaluation_runner_watchdog.py`](../scripts/evaluation_runner_watchdog.py)):
+
+- It reports the BAIF runners online and busy per label, and every evaluation
+  job queued on a BAIF label with its age, in the run summary.
+- Under `baif`, when a standard attempt has waited 15 minutes for BAIF or no
+  BAIF runner is online, it sets `baif-degraded`; under `baif-degraded` it
+  sets `baif` again once BAIF is healthy, a standard BAIF runner is idle and
+  the variable has been unchanged for 30 minutes. It re-reads the variable just
+  before writing, so a concurrent human change wins. Each change is recorded in
+  the incident issue `[monitor] LeanEval evaluation runner pool`.
+- Standard attempts queued on BAIF that the pool no longer routes there are
+  cancelled and their `runner_pool` job re-run, which re-reads the variable.
+  Large attempts wait for BAIF; after 2 hours while no large runner is busy, or
+  20 hours in any case (GitHub drops jobs queued for 24 hours), they are
+  cancelled and listed for an operator. `off` cancels everything queued on BAIF.
+  Every cancel and re-run first re-checks that the run is still at the observed
+  attempt and state, and targets the observed job.
+- Runs held for infrastructure are re-run from the held attempt's
+  `runner_pool` job once the pool serves that tier, up to run attempt 3 (two
+  infrastructure retries). Re-running the same run keeps the submission and
+  dispatch identity: State accepts only the first evaluation outcome, and
+  Results are deduplicated by submission.
+- The incident issue stays open while the pool is degraded or a run needs an
+  operator: retries exhausted, a tier the pool does not serve, a cancelled large
+  attempt, or a run past its 7-day artifact window, which needs a fresh
+  dispatch instead. Held runs are reported for 14 days. It closes itself when
+  neither holds.
+- To stay inside the `GITHUB_TOKEN` API budget, completed runs are examined on
+  every tick only for 20 minutes after they change; a full scan runs twice an
+  hour and on manual dispatch, and only a full scan may close the incident.
+
+Changing the variable and listing runners need the
+`lean-eval-runner-watchdog` App ([CI secrets](ci-secrets.md)). **Configure it
+before setting `baif`:** without it there is no automatic fallback. The
+watchdog then only reports queue age, re-runs held attempts, and asks an
+operator in the incident issue to set `github` when BAIF stops taking jobs.
+To pin a pool regardless of BAIF health, set `github`, `namespace` or `off`,
+or disable the watchdog workflow.
 
 The larger attempt requires the authenticated submitter's GitHub username in
 [`configuration/large-runner-allowlist.json`](../configuration/large-runner-allowlist.json).
@@ -51,7 +138,7 @@ so a NanoDa OOM kill would otherwise be followed by a full Lean kernel check
 that cannot change the failed verdict.
 
 Retry signals include an increased cgroup OOM-kill count, allocation-failure
-diagnostics, unexpected process/runner kills, and an evaluation job timeout.
+diagnostics, unexpected process kills, and an evaluation job timeout.
 A separate trusted GitHub runner makes the decision, so losing the first
 machine does not require an artifact to survive. It uses the resource report
 and GitHub job-step status, without downloading or parsing job logs. A fully
@@ -61,7 +148,5 @@ negative proof verdicts, heartbeat limits, user cancellation, and setup or
 download failures do not trigger escalation. A signal exit is evidence for
 trying more resources, not proof that memory was exhausted.
 
-The 32 CPU / 64 GB tier has been provisioned successfully in this workspace.
-The runner uses the same privileged feature required for comparator's
-bubblewrap sandbox. A failed larger attempt ends evaluation;
-there is no additional escalation tier or automatic retry loop.
+A failed larger attempt ends evaluation; there is no additional escalation
+tier. Only infrastructure failures are retried, on the same tier.
