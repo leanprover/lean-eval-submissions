@@ -20,7 +20,8 @@ submission content. Each tick:
    human change wins.
 3. Attempts queued on BAIF that the current pool no longer routes there are
    cancelled and re-run, which re-reads the variable. Large attempts queued for
-   more than 2 hours while no large runner is busy, or for more than 20 hours
+   more than 2 hours while the large runner is known not to be busy, or for
+   more than 20 hours
    (GitHub drops jobs queued for 24 hours), are cancelled and held for an
    operator. Every cancel and re-run first re-checks that the run is still at
    the planned attempt and state, and targets the planned job.
@@ -34,12 +35,25 @@ submission content. Each tick:
    first-evaluation-wins rule and Result deduplication apply unchanged.
 5. Keeps one bot-owned incident issue open while the pool is degraded or a
    run needs an operator, records each flip and each held run in it once,
-   and closes it when neither holds.
+   and closes it when neither holds. A later incident reopens the newest
+   closed issue instead of opening another, and the owner is mentioned at
+   most once every 12 hours.
 
-To stay inside the `GITHUB_TOKEN` API budget, completed runs are examined
-every tick only while recently updated; a full scan of the last 14 days runs
-twice an hour and on manual dispatch, and only a full scan may close the
-incident.
+API budget. `GITHUB_TOKEN` allows about 1000 requests an hour per repository,
+shared with every Submission run. So:
+- Actions reads use the App installation token when the App has
+  Actions: read, falling back to `GITHUB_TOKEN`; writes always use
+  `GITHUB_TOKEN`, whose cancel annotation identifies the watchdog.
+- The jobs of an unfinished run are read only if the run could be queued on
+  BAIF: when the pool is `baif`, or the run's attempt started before the pool
+  last changed. Otherwise every evaluation the attempt queues saw the current
+  non-BAIF value.
+- Completed runs are examined every tick only while recently updated. A full
+  scan of the last 14 days runs when the newest `watchdog-full-scan` artifact
+  is at least 30 minutes old (and on manual dispatch); the workflow uploads
+  that artifact after each full scan, so a late or skipped cron tick delays
+  the next full scan by at most one tick. Only a full scan may close the
+  incident.
 """
 from __future__ import annotations
 
@@ -79,6 +93,9 @@ REPORT_WINDOW = dt.timedelta(days=14)
 # Completed runs updated this recently are examined on every tick.
 RECENT = dt.timedelta(minutes=20)
 RECOVERY_COOLDOWN = dt.timedelta(minutes=30)
+FULL_SCAN_INTERVAL = dt.timedelta(minutes=30)
+FULL_SCAN_ARTIFACT = "watchdog-full-scan"
+MENTION_INTERVAL = dt.timedelta(hours=12)
 CANCEL_WAIT_SECONDS = 150
 
 
@@ -217,7 +234,8 @@ def plan(now: dt.datetime, pool: str, runs: list[Run], runners: list[dict] | Non
 
     # A busy large slot is a legitimate queue (jobs run up to 24 hours); an
     # idle or missing one that has not taken the job in 2 hours is not.
-    large_busy = counts is not None and counts["lean-eval-baif-large"]["busy"] > 0
+    # Without runner data only the hard limit applies.
+    large_busy = counts is None or counts["lean-eval-baif-large"]["busy"] > 0
     for run, job, tier, age in queued:
         # Large attempts keep waiting for BAIF while the pool is only degraded.
         waits = {"baif"} if tier == "standard" else {"baif", "baif-degraded"}
@@ -259,18 +277,45 @@ class GitHub:
                  runner: Callable[..., subprocess.CompletedProcess] = subprocess.run):
         self.repository = repository
         self.admin_token = admin_token or None
+        # Actions reads go to the App's own rate limit while it can serve them.
+        self.read_token = self.admin_token
         self.runner = runner
 
-    def gh(self, args: list[str], admin: bool = False) -> str:
+    def gh(self, args: list[str], admin: bool = False, token: str | None = None) -> str:
         env = dict(os.environ)
         if admin:
             env["GH_TOKEN"] = self.admin_token or ""
+        elif token:
+            env["GH_TOKEN"] = token
         return self.runner(["gh", *args], check=True, capture_output=True, text=True, env=env).stdout
 
     def api(self, path: str, admin: bool = False) -> Any:
+        """A read; Actions reads prefer the App token and fall back to GITHUB_TOKEN."""
+        if not admin and self.read_token:
+            try:
+                return json.loads(self.gh(["api", path], token=self.read_token) or "null")
+            except subprocess.CalledProcessError:
+                # Most likely the App lacks Actions: read; stop trying it.
+                self.read_token = None
         return json.loads(self.gh(["api", path], admin=admin) or "null")
 
-    def runs(self, since: dt.datetime, now: dt.datetime, full: bool) -> list[Run]:
+    def full_scan_due(self, now: dt.datetime) -> bool:
+        try:
+            document = self.api(f"repos/{self.repository}/actions/artifacts"
+                                f"?name={FULL_SCAN_ARTIFACT}&per_page=100")
+        except subprocess.CalledProcessError:
+            return True
+        times = [parse_time(item["created_at"]) for item in document.get("artifacts", [])
+                 if item.get("created_at")]
+        return not times or now - max(times) >= FULL_SCAN_INTERVAL
+
+    def runs(self, since: dt.datetime, now: dt.datetime, full: bool,
+             baif_cutoff: dt.datetime | None = None) -> list[Run]:
+        """Recent Submission runs with their jobs.
+
+        `baif_cutoff`: when set, an unfinished run whose attempt started after
+        it cannot be queued on BAIF, so its jobs are not read.
+        """
         created = since.strftime("%Y-%m-%dT%H:%M:%SZ")
         seen: dict[int, dict] = {}
         for status in ("queued", "in_progress", "waiting", "failure", "cancelled"):
@@ -291,6 +336,9 @@ class GitHub:
             if item["status"] == "completed" and not full and \
                     now - parse_time(item.get("updated_at") or item["created_at"]) > RECENT:
                 continue
+            started = parse_time(item.get("run_started_at") or item["created_at"])
+            if item["status"] != "completed" and baif_cutoff is not None and started > baif_cutoff:
+                continue
             jobs = self.api(f"repos/{self.repository}/actions/runs/{item['id']}/jobs?per_page=100")
             run = Run(id=int(item["id"]), attempt=int(item.get("run_attempt") or 1),
                       status=item["status"], conclusion=item.get("conclusion"),
@@ -304,8 +352,10 @@ class GitHub:
         return runs
 
     def annotations(self, job_id: int) -> list[str]:
-        return [item.get("message", "") for item in
-                self.api(f"repos/{self.repository}/check-runs/{job_id}/annotations") or []]
+        # A Checks endpoint: the App has no Checks permission, so this read
+        # stays on GITHUB_TOKEN and cannot disable the App's Actions reads.
+        return [item.get("message", "") for item in json.loads(self.gh(
+            ["api", f"repos/{self.repository}/check-runs/{job_id}/annotations"]) or "[]") or []]
 
     def runners(self) -> list[dict] | None:
         if not self.admin_token:
@@ -366,22 +416,39 @@ class GitHub:
                  f"repos/{self.repository}/actions/jobs/{item.runner_pool_job}/rerun"])
         return True
 
+    @staticmethod
+    def _owned(issues: list[dict]) -> list[dict]:
+        return [issue for issue in issues
+                if "pull_request" not in issue and issue.get("title") == ISSUE_TITLE
+                and ISSUE_MARKER in (issue.get("body") or "")
+                and (issue.get("user") or {}).get("login") == BOT_LOGIN]
+
     def incidents(self) -> list[dict]:
         pages = json.loads(self.gh([
             "api", "--paginate", "--slurp",
             f"repos/{self.repository}/issues?state=open&creator={BOT_LOGIN}&per_page=100"]))
-        owned = [issue for page in pages for issue in page
-                 if "pull_request" not in issue and issue.get("title") == ISSUE_TITLE
-                 and ISSUE_MARKER in (issue.get("body") or "")]
+        owned = self._owned([issue for page in pages for issue in page])
         return sorted(owned, key=lambda issue: int(issue["number"]))
 
-    def recorded(self, issue: dict) -> str:
+    def last_closed_incident(self) -> dict | None:
+        # Issues stay on GITHUB_TOKEN: the App has no Issues permission. Only
+        # needed when an incident starts, so every page is read.
+        pages = json.loads(self.gh([
+            "api", "--paginate", "--slurp",
+            f"repos/{self.repository}/issues?state=closed&creator={BOT_LOGIN}&per_page=100"]) or "[]")
+        owned = self._owned([issue for page in pages for issue in page])
+        return max(owned, key=lambda issue: int(issue["number"])) if owned else None
+
+    def bot_texts(self, issue: dict) -> list[tuple[dt.datetime, str]]:
+        """The issue body and the bot's comments, with their times."""
         pages = json.loads(self.gh([
             "api", "--paginate", "--slurp",
             f"repos/{self.repository}/issues/{issue['number']}/comments?per_page=100"]))
-        return "\n".join([issue.get("body") or "", *(
-            comment.get("body") or "" for page in pages for comment in page
-            if (comment.get("user") or {}).get("login") == BOT_LOGIN)])
+        texts = [(parse_time(issue["created_at"]), issue.get("body") or "")]
+        texts += [(parse_time(comment["created_at"]), comment.get("body") or "")
+                  for page in pages for comment in page
+                  if (comment.get("user") or {}).get("login") == BOT_LOGIN]
+        return texts
 
 
 def run_url(repository: str, run_id: int) -> str:
@@ -409,7 +476,15 @@ def events(repository: str, result: Plan, original_pool: str) -> list[tuple[str,
     return entries
 
 
-def reconcile_incident(github: GitHub, result: Plan, original_pool: str, owner: str) -> str:
+def mention(owner: str, texts: list[tuple[dt.datetime, str]], now: dt.datetime) -> str:
+    """The owner mention, unless the bot already mentioned them recently."""
+    recent = any(owner in text and now - at < MENTION_INTERVAL for at, text in texts)
+    return "" if recent else f"{owner} "
+
+
+def reconcile_incident(github: GitHub, result: Plan, original_pool: str, owner: str,
+                       now: dt.datetime | None = None) -> str:
+    now = now or dt.datetime.now(dt.timezone.utc)
     entries = events(github.repository, result, original_pool)
     open_needed = result.pool == "baif-degraded" or bool(result.flip_needed) or bool(result.operator)
     incidents = github.incidents()
@@ -425,17 +500,25 @@ def reconcile_incident(github: GitHub, result: Plan, original_pool: str, owner: 
                        "--comment", text])
         return "closed" if incidents else "healthy"
     if not incidents:
-        body = "\n".join([ISSUE_MARKER, f"{owner} evaluation runner pool needs attention.",
-                          "This issue closes itself when the pool is healthy and no run is held.",
-                          "", *(f"{marker}\n- {text}" for marker, text in entries)])
-        github.gh(["issue", "create", "--repo", github.repository, "--title", ISSUE_TITLE,
-                   "--body", body])
-        return "opened"
+        closed = github.last_closed_incident()
+        if closed is None:
+            body = "\n".join([ISSUE_MARKER, f"{owner} evaluation runner pool needs attention.",
+                              "This issue closes itself when the pool is healthy and no run is held.",
+                              "", *(f"{marker}\n- {text}" for marker, text in entries)])
+            github.gh(["issue", "create", "--repo", github.repository, "--title", ISSUE_TITLE,
+                       "--body", body])
+            return "opened"
+        # Reuse the last incident; its earlier markers stay recorded, so only
+        # new entries are added below.
+        prefix = mention(owner, github.bot_texts(closed), now)
+        github.gh(["issue", "reopen", str(closed["number"]), "--repo", github.repository,
+                   "--comment", f"{prefix}The evaluation runner pool needs attention again."])
+        incidents = [closed]
     canonical, *duplicates = incidents
     for issue in duplicates:
         github.gh(["issue", "close", str(issue["number"]), "--repo", github.repository,
                    "--comment", f"Duplicate of #{canonical['number']}."])
-    recorded = github.recorded(canonical)
+    recorded = "\n".join(text for _, text in github.bot_texts(canonical))
     added = 0
     for marker, text in entries:
         if marker not in recorded:
@@ -503,6 +586,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--owner", default="@kim-em")
     parser.add_argument("--summary", help="append a Markdown report to this file")
     parser.add_argument("--full", action="store_true", help="examine every recent completed run")
+    parser.add_argument("--full-scan-marker", help="write this file after a full scan")
     args = parser.parse_args(argv)
     if REPOSITORY.fullmatch(args.repository) is None:
         print("repository is not canonical", file=sys.stderr)
@@ -510,10 +594,14 @@ def main(argv: list[str] | None = None) -> int:
     admin_token = os.environ.get("RUNNER_ADMIN_TOKEN") or None
     github = GitHub(args.repository, admin_token)
     now = dt.datetime.now(dt.timezone.utc)
-    full = args.full or now.minute % 30 < 5
+    full = args.full or github.full_scan_due(now)
     state = github.pool_state()
     pool, updated = state if state is not None else (args.pool, None)
-    runs = github.runs(now - REPORT_WINDOW, now, full)
+    # Only `baif` routes attempts to BAIF. While the variable has held another
+    # value since before an attempt started, that attempt cannot be queued
+    # there. Without the variable's history every unfinished run is read.
+    cutoff = updated if state is not None and pool.lower() != "baif" and updated else None
+    runs = github.runs(now - REPORT_WINDOW, now, full, cutoff)
     result = plan(now, pool, runs, github.runners(), state is not None, updated, full)
     outcomes = execute(github, result, pool, args.owner)
     report = summary(args.repository, pool, result, outcomes)
@@ -521,6 +609,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as stream:
             stream.write(report)
+    if full and args.full_scan_marker:
+        # Uploaded by the workflow as the `watchdog-full-scan` artifact.
+        os.makedirs(os.path.dirname(os.path.abspath(args.full_scan_marker)), exist_ok=True)
+        with open(args.full_scan_marker, "w", encoding="utf-8") as stream:
+            stream.write(now.isoformat() + "\n")
     return 0
 
 

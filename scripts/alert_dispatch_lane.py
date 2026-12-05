@@ -13,7 +13,11 @@ the single triggering event:
   failing;
 - a failing lane keeps exactly one bot-owned, marker-tagged incident issue
   open, listing every failed run newer than the last success, each once;
-- a healthy lane closes any open incident with the recovering run.
+- a healthy lane closes any open incident with the recovering run;
+- runs held for an infrastructure retry (their `evaluate` job failed at
+  "Hold for infrastructure retry") are neither failures nor successes here:
+  they recorded nothing, and the runner-pool watchdog re-runs them or
+  reports them in its own incident.
 
 Only `gh` is used, with the workflow's own token, and no submission content
 is read: the issue carries run URLs, failed job and step names, and the owner
@@ -32,6 +36,7 @@ ISSUE_MARKER = "<!-- lean-eval-dispatch-lane-alert -->"
 BOT_LOGIN = "github-actions[bot]"
 WORKFLOW = "submission.yml"
 RECENT_RUNS = 30
+HOLD_STEP = "Hold for infrastructure retry"
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 
 
@@ -62,19 +67,36 @@ def recent_dispatch_runs(repository: str) -> list[dict]:
     return runs
 
 
-def failed_steps(repository: str, run_id: int, attempt: int) -> str:
-    """Best-effort job and step names for the issue text; never blocks the alert."""
+def attempt_jobs(repository: str, run_id: int, attempt: int) -> list[dict] | None:
     try:
-        jobs = json.loads(gh([
+        return json.loads(gh([
             "api", f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
-        ]))
-    except (subprocess.CalledProcessError, ValueError):
+        ])).get("jobs", [])
+    except (subprocess.CalledProcessError, ValueError, AttributeError):
+        return None
+
+
+def held(jobs: list[dict] | None) -> bool:
+    """The attempt stopped at the infrastructure hold; unknown jobs count as a failure."""
+    return any(
+        job.get("name") == "evaluate" and any(
+            step.get("name") == HOLD_STEP and step.get("conclusion") == "failure"
+            for step in job.get("steps") or [])
+        for job in jobs or [])
+
+
+def failed_steps(repository: str, run_id: int, attempt: int, jobs: list[dict] | None = None) -> str:
+    """Best-effort job and step names for the issue text; never blocks the alert."""
+    if jobs is None:
+        jobs = attempt_jobs(repository, run_id, attempt)
+    if jobs is None:
         return "job details unavailable"
     lines: list[str] = []
-    for job in jobs.get("jobs", []):
+    for job in jobs:
         if job.get("conclusion") not in {"failure", "timed_out"}:
             continue
-        steps = [str(step["name"]) for step in job.get("steps", []) if step.get("conclusion") in {"failure", "timed_out"}]
+        steps = [str(step["name"]) for step in job.get("steps", [])
+                 if step.get("conclusion") in {"failure", "timed_out"}]
         detail = ", ".join(f"`{s}`" for s in steps) or job.get("conclusion", "failed")
         lines.append(f"`{job['name']}`: {detail}")
     return "; ".join(lines) or "no failed job recorded"
@@ -109,12 +131,20 @@ def recorded_markers(repository: str, issue: dict) -> set[str]:
 
 
 def failure_line(repository: str, run: dict) -> str:
-    detail = failed_steps(repository, run["id"], run["attempt"])
+    detail = failed_steps(repository, run["id"], run["attempt"], run.get("jobs"))
     return f"{run_marker(run['id'], run['attempt'])}\n- {run_url(repository, run['id'], run['attempt'])} ({detail})"
 
 
 def reconcile(repository: str, owner: str) -> str:
-    runs = recent_dispatch_runs(repository)
+    runs = []
+    for run in recent_dispatch_runs(repository):
+        if run["conclusion"] in {"failure", "timed_out"}:
+            run["jobs"] = attempt_jobs(repository, run["id"], run["attempt"])
+            if held(run["jobs"]):
+                continue
+        runs.append(run)
+        if run["conclusion"] == "success":
+            break
     if not runs:
         return "no_dispatch_runs"
     latest = runs[0]

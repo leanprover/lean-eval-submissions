@@ -259,7 +259,12 @@ job on BAIF as it does on any other runner; the fetch token stays step-scoped
 (§2). Losing the host, or losing jobs to load, is an infrastructure failure
 that records nothing and is retried (see
 [`docs/larger-runners.md`](docs/larger-runners.md)); the variable switches all
-evaluation away from BAIF without a code change.
+evaluation away from BAIF without a code change. A failed sandbox probe on
+BAIF still stops the job before the submission source is unpacked; it is
+classified as an infrastructure failure of the slot rather than a verdict, so
+the run is retried at most twice and then reported for an operator, and a
+slot whose sandbox is broken never evaluates anything. A self-hosted runner
+that lacks the BAIF slot variables is refused unless the pool is `namespace`.
 
 ## 4. Recording validations
 
