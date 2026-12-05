@@ -760,7 +760,7 @@ jobs:
           response_file=$(mktemp)
           # State PAT secondary throttling can outlive a short transport retry.
           # Keep the idempotent payload fixed and retry once per minute for at most 15 minutes.
-          curl --fail-with-body --silent --show-error \
+          if ! http_status=$(curl --fail-with-body --silent --show-error \
             --connect-timeout 10 \
             --max-time 30 \
             --retry 15 \
@@ -772,7 +772,27 @@ jobs:
             --header "Content-Type: application/json" \
             --data-binary @"$failure_file" \
             --output "$response_file" \
-            "$endpoint"
+            --write-out '%{http_code}' \
+            "$endpoint"); then
+            # Print only the HTTP status and a validated error code, never the raw body.
+            HTTP_STATUS="${http_status:-000}" RESPONSE_FILE="$response_file" python3 - <<'PY' >&2
+          import json
+          import os
+          import re
+
+          status = os.environ["HTTP_STATUS"]
+          status = status if re.fullmatch(r"[0-9]{3}", status) else "000"
+          try:
+              with open(os.environ["RESPONSE_FILE"], encoding="utf-8") as stream:
+                  error = json.load(stream).get("error")
+          except (OSError, ValueError, AttributeError):
+              error = None
+          if not isinstance(error, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error):
+              error = "unavailable"
+          print(f"lifecycle callback failed: HTTP {status}, error {error}")
+          PY
+            exit 1
+          fi
           RESPONSE_FILE="$response_file" python3 - <<'PY'
           import json
           import os
@@ -825,7 +845,7 @@ jobs:
           response_file=$(mktemp)
           # State PAT secondary throttling can outlive a short transport retry.
           # Keep the idempotent payload fixed and retry once per minute for at most 15 minutes.
-          curl --fail-with-body --silent --show-error \
+          if ! http_status=$(curl --fail-with-body --silent --show-error \
             --connect-timeout 10 \
             --max-time 30 \
             --retry 15 \
@@ -837,7 +857,27 @@ jobs:
             --header "Content-Type: application/json" \
             --data-binary @/tmp/archive-completion/archive-completion.json \
             --output "$response_file" \
-            "$endpoint"
+            --write-out '%{http_code}' \
+            "$endpoint"); then
+            # Print only the HTTP status and a validated error code, never the raw body.
+            HTTP_STATUS="${http_status:-000}" RESPONSE_FILE="$response_file" python3 - <<'PY' >&2
+          import json
+          import os
+          import re
+
+          status = os.environ["HTTP_STATUS"]
+          status = status if re.fullmatch(r"[0-9]{3}", status) else "000"
+          try:
+              with open(os.environ["RESPONSE_FILE"], encoding="utf-8") as stream:
+                  error = json.load(stream).get("error")
+          except (OSError, ValueError, AttributeError):
+              error = None
+          if not isinstance(error, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error):
+              error = "unavailable"
+          print(f"lifecycle callback failed: HTTP {status}, error {error}")
+          PY
+            exit 1
+          fi
           RESPONSE_FILE="$response_file" python3 - <<'PY'
           import json
           import os
@@ -938,7 +978,7 @@ jobs:
           response_file=$(mktemp)
           # State PAT secondary throttling can outlive a short transport retry.
           # Keep the idempotent payload fixed and retry once per minute for at most 15 minutes.
-          curl --fail-with-body --silent --show-error \
+          if ! http_status=$(curl --fail-with-body --silent --show-error \
             --connect-timeout 10 \
             --max-time 30 \
             --retry 15 \
@@ -950,7 +990,27 @@ jobs:
             --header "Content-Type: application/json" \
             --data-binary @/tmp/evaluation-completion.json \
             --output "$response_file" \
-            "$endpoint"
+            --write-out '%{http_code}' \
+            "$endpoint"); then
+            # Print only the HTTP status and a validated error code, never the raw body.
+            HTTP_STATUS="${http_status:-000}" RESPONSE_FILE="$response_file" python3 - <<'PY' >&2
+          import json
+          import os
+          import re
+
+          status = os.environ["HTTP_STATUS"]
+          status = status if re.fullmatch(r"[0-9]{3}", status) else "000"
+          try:
+              with open(os.environ["RESPONSE_FILE"], encoding="utf-8") as stream:
+                  error = json.load(stream).get("error")
+          except (OSError, ValueError, AttributeError):
+              error = None
+          if not isinstance(error, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error):
+              error = "unavailable"
+          print(f"lifecycle callback failed: HTTP {status}, error {error}")
+          PY
+            exit 1
+          fi
           RESPONSE_FILE="$response_file" python3 - <<'PY'
           import json
           import os
@@ -1377,7 +1437,7 @@ jobs:
           response_file=$(mktemp)
           # State PAT secondary throttling can outlive a short transport retry.
           # Keep the idempotent payload fixed and retry once per minute for at most 15 minutes.
-          curl --fail-with-body --silent --show-error \
+          if ! http_status=$(curl --fail-with-body --silent --show-error \
             --connect-timeout 10 \
             --max-time 30 \
             --retry 15 \
@@ -1389,7 +1449,27 @@ jobs:
             --header "Content-Type: application/json" \
             --data-binary @/tmp/result-completion/result-completion.json \
             --output "$response_file" \
-            "$endpoint"
+            --write-out '%{http_code}' \
+            "$endpoint"); then
+            # Print only the HTTP status and a validated error code, never the raw body.
+            HTTP_STATUS="${http_status:-000}" RESPONSE_FILE="$response_file" python3 - <<'PY' >&2
+          import json
+          import os
+          import re
+
+          status = os.environ["HTTP_STATUS"]
+          status = status if re.fullmatch(r"[0-9]{3}", status) else "000"
+          try:
+              with open(os.environ["RESPONSE_FILE"], encoding="utf-8") as stream:
+                  error = json.load(stream).get("error")
+          except (OSError, ValueError, AttributeError):
+              error = None
+          if not isinstance(error, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error):
+              error = "unavailable"
+          print(f"lifecycle callback failed: HTTP {status}, error {error}")
+          PY
+            exit 1
+          fi
           RESPONSE_FILE="$response_file" python3 - <<'PY'
           import json
           import os
