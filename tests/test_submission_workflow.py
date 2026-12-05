@@ -216,6 +216,13 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotIn("--retry-all-errors", self.text)
         self.assertEqual(self.text.count('--output "$response_file"'), 4)
         self.assertNotIn('cat "$response_file"', self.text)
+        # Failures report only the HTTP status and a validated error code.
+        self.assertEqual(callbacks.count('if ! http_status=$(curl --fail-with-body'), 4)
+        self.assertEqual(callbacks.count("--write-out '%{http_code}'"), 4)
+        self.assertEqual(
+            callbacks.count('print(f"lifecycle callback failed: HTTP {status}, error {error}")'), 4
+        )
+        self.assertEqual(callbacks.count('re.fullmatch(r"[a-z][a-z0-9_]{0,63}", error)'), 4)
         for job, following_marker in (
             ("archive_failure_state", "archive_state:"),
             ("archive_state", "evaluation_state:"),
