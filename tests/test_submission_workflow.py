@@ -340,8 +340,12 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         ]
         self.assertEqual(permissions, ["contents: read"])
 
+    def test_only_server_dispatch_triggers_the_workflow(self) -> None:
+        self.assertIn("\non:\n  workflow_dispatch:\n", self.text)
+        self.assertNotRegex(self.text, r"(?m)^  issues:")
+        self.assertNotIn("types: [opened, labeled]", self.text)
+
     def test_api_intake_validates_then_labels_and_evaluates_same_run(self) -> None:
-        self.assertIn("types: [opened, labeled]", self.text)
         intake_block = self.text.split("\n  intake:", 1)[1].split(
             "\n  evaluate:", 1
         )[0]
