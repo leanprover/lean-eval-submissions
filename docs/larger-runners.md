@@ -62,11 +62,14 @@ when:
   (`resource_reason: host_memory_pressure`). Reaching its own limit raises
   `oom` and stays a genuine `out_of_memory`, which escalates as before;
 - on a BAIF slot, the evaluation step ended without its resource report (the
-  reporting wrapper itself was killed);
+  reporting wrapper itself was killed) and the job never reached its own
+  limit; a wrapper killed at its own limit is a genuine `out_of_memory`;
 - on a BAIF slot, any step (setup such as `build_benchmark_root.py` or the
   cache unpack included) failed while the job cgroup's `oom_kill` counter grew
-  and its `oom` counter did not, compared with a snapshot taken when the job
-  started;
+  by more than its `oom` counter, compared with a snapshot taken when the job
+  started: each own-limit event kills one process, so any further kill came
+  from slice or host pressure. Counters that cannot be read at the end of a
+  failed BAIF job also count as infrastructure;
 - on a BAIF slot, installing bwrap or one of the sandbox probes failed. These
   run before the submission source is unpacked, so they test the slot;
 - the runner could not be identified: a self-hosted runner without the BAIF

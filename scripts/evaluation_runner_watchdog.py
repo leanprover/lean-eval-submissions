@@ -352,8 +352,10 @@ class GitHub:
         return runs
 
     def annotations(self, job_id: int) -> list[str]:
-        return [item.get("message", "") for item in
-                self.api(f"repos/{self.repository}/check-runs/{job_id}/annotations") or []]
+        # A Checks endpoint: the App has no Checks permission, so this read
+        # stays on GITHUB_TOKEN and cannot disable the App's Actions reads.
+        return [item.get("message", "") for item in json.loads(self.gh(
+            ["api", f"repos/{self.repository}/check-runs/{job_id}/annotations"]) or "[]") or []]
 
     def runners(self) -> list[dict] | None:
         if not self.admin_token:
@@ -429,11 +431,12 @@ class GitHub:
         return sorted(owned, key=lambda issue: int(issue["number"]))
 
     def last_closed_incident(self) -> dict | None:
-        # Issues stay on GITHUB_TOKEN: the App has no Issues permission.
-        issues = json.loads(self.gh([
-            "api", f"repos/{self.repository}/issues?state=closed&creator={BOT_LOGIN}"
-            "&sort=created&direction=desc&per_page=100"]) or "[]")
-        owned = self._owned(issues)
+        # Issues stay on GITHUB_TOKEN: the App has no Issues permission. Only
+        # needed when an incident starts, so every page is read.
+        pages = json.loads(self.gh([
+            "api", "--paginate", "--slurp",
+            f"repos/{self.repository}/issues?state=closed&creator={BOT_LOGIN}&per_page=100"]) or "[]")
+        owned = self._owned([issue for page in pages for issue in page])
         return max(owned, key=lambda issue: int(issue["number"])) if owned else None
 
     def bot_texts(self, issue: dict) -> list[tuple[dt.datetime, str]]:
@@ -608,6 +611,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.write(report)
     if full and args.full_scan_marker:
         # Uploaded by the workflow as the `watchdog-full-scan` artifact.
+        os.makedirs(os.path.dirname(os.path.abspath(args.full_scan_marker)), exist_ok=True)
         with open(args.full_scan_marker, "w", encoding="utf-8") as stream:
             stream.write(now.isoformat() + "\n")
     return 0

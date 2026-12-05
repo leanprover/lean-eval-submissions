@@ -302,8 +302,8 @@ class ExecuteTests(unittest.TestCase):
                                        "body": "@kim-em The evaluation runner pool needs attention again."}],
                                      False)):
             github, fake = self.github({
-                f"api --paginate --slurp repos/{REPOSITORY}/issues?": [[]],
-                f"api repos/{REPOSITORY}/issues?state=closed": [closed],
+                f"api --paginate --slurp repos/{REPOSITORY}/issues?state=open": [[]],
+                f"api --paginate --slurp repos/{REPOSITORY}/issues?state=closed": [[], [closed]],
                 f"api --paginate --slurp repos/{REPOSITORY}/issues/5/comments": [comments],
             })
             self.assertEqual(watchdog.reconcile_incident(github, result, "baif", "@kim-em", NOW), "recorded_1")
@@ -355,6 +355,28 @@ class ExecuteTests(unittest.TestCase):
         github, fake = self.github({listing: {"workflow_runs": runs},
                                     f"api repos/{REPOSITORY}/actions/runs/": {"jobs": []}})
         self.assertEqual(len(github.runs(NOW - watchdog.REPORT_WINDOW, NOW, False, None)), 3)
+
+    def test_annotations_stay_on_github_token_and_keep_app_reads(self) -> None:
+        github, fake = self.github({f"api repos/{REPOSITORY}/check-runs/5/annotations": [{"message": "x"}],
+                                    f"api repos/{REPOSITORY}/actions/runs/7": {"run_attempt": 1}})
+        self.assertEqual(github.annotations(5), ["x"])
+        github.api(f"repos/{REPOSITORY}/actions/runs/7")
+        self.assertEqual(fake.tokens, [None, "admin-token"])
+
+    def test_the_full_scan_marker_directory_is_created(self) -> None:
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as directory:
+            marker = pathlib.Path(directory) / "watchdog-full-scan" / "completed-at"
+            fake = FakeGh({f"api repos/{REPOSITORY}/actions/workflows/": {"workflow_runs": []},
+                           f"api --paginate --slurp repos/{REPOSITORY}/issues": [[]]})
+            real = watchdog.GitHub
+            with mock.patch.object(watchdog, "GitHub", lambda repo, token: real(repo, token, runner=fake)), \
+                    mock.patch.dict(watchdog.os.environ, {"RUNNER_ADMIN_TOKEN": ""}), \
+                    mock.patch("builtins.print"):
+                code = watchdog.main(["--repository", REPOSITORY, "--full", "--full-scan-marker", str(marker)])
+            self.assertEqual(code, 0)
+            self.assertTrue(marker.is_file())
 
     def test_missing_admin_token_never_lists_runners(self) -> None:
         github = watchdog.GitHub(REPOSITORY, None, runner=FakeGh({}))

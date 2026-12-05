@@ -77,8 +77,15 @@ class RecordAttemptOutcomeTests(unittest.TestCase):
     def test_the_slots_own_limit_and_ordinary_setup_failures_are_not(self) -> None:
         self.assertEqual(self.record((1, 1))["infrastructure_failure"], "false")
         self.assertEqual(self.record((0, 0))["infrastructure_failure"], "false")
-        # Unreadable counters never invent an infrastructure failure.
-        self.assertEqual(self.record(None)["infrastructure_failure"], "false")
+        # The wrapper killed at the job's own limit is a genuine OOM, report or not.
+        self.assertEqual(self.record((1, 1), EVALUATION_OUTCOME="failure")["infrastructure_failure"], "false")
+
+    def test_kills_beyond_the_own_limit_events_are_infrastructure(self) -> None:
+        # An earlier own-limit OOM does not hide a later host kill.
+        self.assertEqual(self.record((1, 2))["infrastructure_failure"], "true")
+        # Without readable counters a host kill cannot be ruled out.
+        self.assertEqual(self.record(None)["infrastructure_failure"], "true")
+        self.assertEqual(self.record((0, 0), OOM_BEFORE="")["infrastructure_failure"], "true")
 
     def test_a_successful_job_is_never_infrastructure(self) -> None:
         values = self.record((0, 1), STATUS="success", EVALUATION_OUTCOME="success")

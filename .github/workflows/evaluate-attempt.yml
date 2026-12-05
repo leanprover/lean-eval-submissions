@@ -133,9 +133,10 @@ jobs:
             # pressure, whichever step it hit.
             cgroup="$(sed -n 's/^0:://p' /proc/self/cgroup)"
             events="/sys/fs/cgroup${cgroup}/memory.events"
-            oom="$(awk '$1 == "oom" {print $2}' "$events")"
-            oom_kill="$(awk '$1 == "oom_kill" {print $2}' "$events")"
-            if [[ ! "$oom" =~ ^[0-9]+$ || ! "$oom_kill" =~ ^[0-9]+$ ]]; then
+            # One read, so both counters come from the same moment.
+            read -r oom oom_kill < <(awk '$1 == "oom" {o = $2} $1 == "oom_kill" {k = $2}
+              END {print o, k}' "$events" || true)
+            if [[ ! "${oom:-}" =~ ^[0-9]+$ || ! "${oom_kill:-}" =~ ^[0-9]+$ ]]; then
               echo "::error::cannot read the BAIF job cgroup's memory events at $events" >&2
               exit 1
             fi
@@ -546,9 +547,32 @@ jobs:
             infrastructure "the runner could not be identified"
           fi
           if [ "$RUNNER_POOL" = baif ] && [ "$STATUS" != success ]; then
+            # The job cgroup's counters, read once, against the snapshot taken
+            # when the job started. Every own-limit OOM raises `oom` and kills
+            # one process (OOMPolicy=continue leaves memory.oom.group off);
+            # kills beyond those came from slice or host pressure.
+            read -r oom oom_kill < <(awk '$1 == "oom" {o = $2} $1 == "oom_kill" {k = $2}
+              END {print o, k}' "$MEMORY_EVENTS" 2>/dev/null || true) || true
+            counted=false
+            own_limit=false
+            if [[ "${oom:-}" =~ ^[0-9]+$ && "${oom_kill:-}" =~ ^[0-9]+$ && "$OOM_BEFORE" =~ ^[0-9]+$ &&
+                  "$OOM_KILL_BEFORE" =~ ^[0-9]+$ ]]; then
+              counted=true
+              if (( oom > OOM_BEFORE )); then own_limit=true; fi
+            fi
+            if [ "$counted" = true ]; then
+              # A memory kill in any step (setup included) beyond the job's
+              # own-limit events came from shared-host pressure.
+              if (( oom_kill - OOM_KILL_BEFORE > oom - OOM_BEFORE )); then
+                infrastructure "a process was OOM-killed by shared-host memory pressure"
+              fi
+            else
+              # Without the counters a host kill cannot be ruled out.
+              infrastructure "the job cgroup's memory events could not be read"
+            fi
             # The evaluation ended without its report: the wrapper itself was
-            # killed, so this is never a verdict.
-            if [ ! -f "$REPORT" ] &&
+            # killed. Its own limit makes that a genuine out-of-memory result.
+            if [ ! -f "$REPORT" ] && [ "$own_limit" = false ] &&
                 { [ "$EVALUATION_OUTCOME" = failure ] || [ "$EVALUATION_OUTCOME" = cancelled ]; }; then
               infrastructure "the evaluation ended without its resource report"
             fi
@@ -560,15 +584,6 @@ jobs:
                 break
               fi
             done
-            # A memory kill in any step (setup included) without the job
-            # cgroup reaching its own limit came from shared-host pressure.
-            oom="$(awk '$1 == "oom" {print $2}' "$MEMORY_EVENTS" 2>/dev/null || true)"
-            oom_kill="$(awk '$1 == "oom_kill" {print $2}' "$MEMORY_EVENTS" 2>/dev/null || true)"
-            if [[ "$oom" =~ ^[0-9]+$ && "$oom_kill" =~ ^[0-9]+$ && "$OOM_BEFORE" =~ ^[0-9]+$ &&
-                  "$OOM_KILL_BEFORE" =~ ^[0-9]+$ ]] &&
-                (( oom_kill > OOM_KILL_BEFORE && oom == OOM_BEFORE )); then
-              infrastructure "a process was OOM-killed by shared-host memory pressure"
-            fi
           fi
           if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_memory_pressure")' \
               "$REPORT" 2>/dev/null; then
