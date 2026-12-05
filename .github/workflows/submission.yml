@@ -25,9 +25,9 @@
 # resolved SHA is recorded as `benchmark_commit`.
 name: Submission
 
+# Only Worker-dispatched submissions run here. The legacy GitHub Issue lane is
+# closed: no `issues` trigger, so the issue-only jobs below can never start.
 on:
-  issues:
-    types: [opened, labeled]
   workflow_dispatch:
     inputs:
       workflow_commit: {description: 'Commit encoded in the immutable dispatch tag', required: true, type: string}
