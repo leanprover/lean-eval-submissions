@@ -52,6 +52,10 @@ on:
       # attempt did not exceed itself (see run_with_resource_report.py).
       infrastructure_failure:
         value: ${{ jobs.evaluate.outputs.infrastructure_failure }}
+      # The run attempt whose runner recorded `succeeded`. Later jobs accept
+      # only evidence from this attempt, never an older same-named artifact.
+      run_attempt:
+        value: ${{ jobs.evaluate.outputs.run_attempt }}
 jobs:
   # The repository variable EVALUATE_RUNNER_POOL selects the runners (see
   # scripts/evaluate_runner_pool.py, which renders both expressions below).
@@ -93,6 +97,7 @@ jobs:
     outputs:
       succeeded: ${{ steps.outcome.outputs.succeeded }}
       infrastructure_failure: ${{ steps.outcome.outputs.infrastructure_failure }}
+      run_attempt: ${{ steps.outcome.outputs.run_attempt }}
     steps:
       - name: Set evaluation deadline
         id: deadline
@@ -388,6 +393,7 @@ jobs:
           rm /tmp/fetch-out/source.tar.gz
 
       - name: Run evaluate_submission.py
+        id: evaluation
         if: steps.configuration.outputs.rejected != 'true'
         # Sharing the benchmark repo's .lake/packages tree across every
         # per-submission workspace lets each workspace reuse Mathlib
@@ -490,15 +496,25 @@ jobs:
         if: always()
         env:
           STATUS: ${{ job.status }}
+          RUNNER_POOL: ${{ steps.runner.outputs.pool }}
+          EVALUATION_OUTCOME: ${{ steps.evaluation.outcome }}
         run: |
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [ "$STATUS" = success ]; then
             echo "succeeded=true" >> "$GITHUB_OUTPUT"
           else
             echo "succeeded=false" >> "$GITHUB_OUTPUT"
           fi
           infrastructure_failure=false
+          report=/tmp/evaluate-out/resource-report.json
+          # On a shared host, an evaluation that ended without its report
+          # means the wrapper itself was killed: never a verdict.
+          if [ "$RUNNER_POOL" = baif ] && [ ! -f "$report" ] &&
+              { [ "$EVALUATION_OUTCOME" = failure ] || [ "$EVALUATION_OUTCOME" = cancelled ]; }; then
+            infrastructure_failure=true
+          fi
           if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_memory_pressure")' \
-              /tmp/evaluate-out/resource-report.json 2>/dev/null; then
+              "$report" 2>/dev/null; then
             infrastructure_failure=true
           fi
           echo "infrastructure_failure=$infrastructure_failure" >> "$GITHUB_OUTPUT"

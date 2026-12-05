@@ -118,6 +118,7 @@ jobs:
           SUBMITTER: ${{ inputs.submitted_by }}
           STANDARD_SUCCEEDED: ${{ needs.evaluate_standard.outputs.succeeded }}
           STANDARD_INFRASTRUCTURE_FAILURE: ${{ needs.evaluate_standard.outputs.infrastructure_failure }}
+          STANDARD_RUN_ATTEMPT: ${{ needs.evaluate_standard.outputs.run_attempt }}
         run: |
           set -euo pipefail
           # Policy follows protected main; adding a username needs no Worker redeploy.
@@ -128,6 +129,8 @@ jobs:
             --submitter "$SUBMITTER" --allowlist /tmp/allowlist.json \
             --jobs /tmp/jobs.json \
             --report /tmp/standard-results/resource-report.json \
+            --receipt /tmp/standard-results/evaluation-terminal.json \
+            --expected-run-attempt "$STANDARD_RUN_ATTEMPT" \
             --standard-succeeded "$STANDARD_SUCCEEDED" \
             --standard-infrastructure-failure "$STANDARD_INFRASTRUCTURE_FAILURE" \
             --output /tmp/retry-decision.json >> "$GITHUB_OUTPUT"
@@ -177,6 +180,8 @@ jobs:
       # `false` only after a runner recorded the final attempt's outcome.
       # evaluation_state records nothing unless this is exactly `false`.
       infrastructure_failure: ${{ steps.infrastructure.outputs.failure }}
+      # The run attempt that produced the final attempt's evidence.
+      evaluation_run_attempt: ${{ needs.escalation.outputs.retry == 'true' && needs.evaluate_large.outputs.run_attempt || needs.evaluate_standard.outputs.run_attempt }}
     steps:
       - name: Classify the final attempt's infrastructure
         id: infrastructure
@@ -525,8 +530,21 @@ jobs:
           RUNNER_TIER: ${{ needs.evaluate.outputs.runner_tier }}
           PROBLEM_ID: ${{ inputs.problem_id }}
           TOOLCHAIN: ${{ needs.evaluate.outputs.toolchain }}
+          EVALUATION_RUN_ATTEMPT: ${{ needs.evaluate.outputs.evaluation_run_attempt }}
         run: |
           set -euo pipefail
+          # A re-run attempt that uploaded nothing must not borrow an older
+          # attempt's same-named artifact. Re-running only this job keeps the
+          # normalizer's original attempt, so its receipt still matches.
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("/tmp/evaluation-results/evaluation-terminal.json", encoding="utf-8") as stream:
+              produced = json.load(stream).get("workflow_run_attempt")
+          if str(produced) != os.environ["EVALUATION_RUN_ATTEMPT"]:
+              raise SystemExit("evaluation evidence comes from another run attempt")
+          PY
           results_flag=()
           if [ -f /tmp/evaluation-results/results.json ]; then
             results_flag+=(--results /tmp/evaluation-results/results.json)

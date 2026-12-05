@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
-from large_runner_retry import allowlisted, decide, infrastructure_failure  # noqa: E402
+from large_runner_retry import allowlisted, decide, infrastructure_failure, receipt_from  # noqa: E402
 import run_with_resource_report  # noqa: E402
 
 
@@ -190,6 +190,39 @@ class RetryTests(unittest.TestCase):
             ], capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout.split(), [
                 'retry=false', 'allowlist_required=false', 'infrastructure_failure=true'])
+
+    def test_cli_ignores_another_attempts_report_and_the_runner_pool_job(self) -> None:
+        report = {'resource_exhausted': True, 'resource_reason': 'out_of_memory'}
+        for attempt, expected in (('2', 'retry=true'), ('3', 'retry=false')):
+            with tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                # The runner_pool job sorts first and failed; only the
+                # evaluate job's conclusion counts.
+                pool = {'name': 'evaluate_standard / runner_pool', 'conclusion': 'success', 'steps': []}
+                (root / 'jobs.json').write_text(json.dumps({'jobs': [pool, job('failure', 'failure')]}))
+                (root / 'allowlist.json').write_text(json.dumps(['alice']))
+                (root / 'report.json').write_text(json.dumps(report))
+                (root / 'receipt.json').write_text(json.dumps({'workflow_run_attempt': 2}))
+                result = subprocess.run([
+                    sys.executable, str(ROOT / 'scripts/large_runner_retry.py'),
+                    '--submitter', 'alice', '--allowlist', str(root / 'allowlist.json'),
+                    '--jobs', str(root / 'jobs.json'), '--report', str(root / 'report.json'),
+                    '--output', str(root / 'decision.json'),
+                    '--standard-succeeded', 'false', '--standard-infrastructure-failure', 'false',
+                    '--receipt', str(root / 'receipt.json'), '--expected-run-attempt', attempt,
+                ], capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.split()[0], expected, attempt)
+
+    def test_receipt_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = pathlib.Path(directory) / 'receipt.json'
+            self.assertFalse(receipt_from(receipt, '1'))
+            self.assertFalse(receipt_from(None, '1'))
+            receipt.write_text('{')
+            self.assertFalse(receipt_from(receipt, '1'))
+            receipt.write_text(json.dumps({'workflow_run_attempt': 1}))
+            self.assertTrue(receipt_from(receipt, '1'))
+            self.assertFalse(receipt_from(receipt, '2'))
 
     def test_shared_host_tells_own_limit_from_external_memory_pressure(self) -> None:
         # BAIF: the job cgroup holds the attempt's limit. Its `oom` counter

@@ -60,7 +60,13 @@ when:
   own `oom` counter did not grow: the shared slice limit or host-wide memory
   pressure, not the attempt's own 64/128 GB limit
   (`resource_reason: host_memory_pressure`). Reaching its own limit raises
-  `oom` and stays a genuine `out_of_memory`, which escalates as before.
+  `oom` and stays a genuine `out_of_memory`, which escalates as before;
+- on a BAIF slot, the evaluation step ended without its resource report (the
+  reporting wrapper itself was killed).
+
+Later jobs accept evidence only from the run attempt that produced the final
+outcome, so a re-run attempt that uploaded nothing never borrows an older
+attempt's same-named artifact.
 
 Infrastructure failures never escalate to the large tier, never ask for the
 allowlist, and never reach `evaluation_state`, so State records no outcome.
@@ -74,13 +80,17 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
   job queued on a BAIF label with its age, in the run summary.
 - Under `baif`, when a standard attempt has waited 15 minutes for BAIF or no
   BAIF runner is online, it sets `baif-degraded`; under `baif-degraded` it
-  sets `baif` again once a standard BAIF runner is online and idle. Each change
-  is recorded in the incident issue `[monitor] LeanEval evaluation runner pool`.
+  sets `baif` again once BAIF is healthy, a standard BAIF runner is idle and
+  the variable has been unchanged for 30 minutes. It re-reads the variable just
+  before writing, so a concurrent human change wins. Each change is recorded in
+  the incident issue `[monitor] LeanEval evaluation runner pool`.
 - Standard attempts queued on BAIF that the pool no longer routes there are
   cancelled and their `runner_pool` job re-run, which re-reads the variable.
-  Large attempts wait for BAIF; after 2 hours with no large runner online, or
+  Large attempts wait for BAIF; after 2 hours while no large runner is busy, or
   20 hours in any case (GitHub drops jobs queued for 24 hours), they are
   cancelled and listed for an operator. `off` cancels everything queued on BAIF.
+  Every cancel and re-run first re-checks that the run is still at the observed
+  attempt and state, and targets the observed job.
 - Runs held for infrastructure are re-run from the held attempt's
   `runner_pool` job once the pool serves that tier, up to run attempt 3 (two
   infrastructure retries). Re-running the same run keeps the submission and
@@ -89,11 +99,16 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
 - The incident issue stays open while the pool is degraded or a run needs an
   operator: retries exhausted, a tier the pool does not serve, a cancelled large
   attempt, or a run past its 7-day artifact window, which needs a fresh
-  dispatch instead. It closes itself when neither holds.
+  dispatch instead. Held runs are reported for 14 days. It closes itself when
+  neither holds.
+- To stay inside the `GITHUB_TOKEN` API budget, completed runs are examined on
+  every tick only for 20 minutes after they change; a full scan runs twice an
+  hour and on manual dispatch, and only a full scan may close the incident.
 
-Changing the variable and listing runners need the optional
-`lean-eval-runner-watchdog` App ([CI secrets](ci-secrets.md)). Without it the
-watchdog still reports queue age and re-runs held attempts, and asks an
+Changing the variable and listing runners need the
+`lean-eval-runner-watchdog` App ([CI secrets](ci-secrets.md)). **Configure it
+before setting `baif`:** without it there is no automatic fallback. The
+watchdog then only reports queue age, re-runs held attempts, and asks an
 operator in the incident issue to set `github` when BAIF stops taking jobs.
 To pin a pool regardless of BAIF health, set `github`, `namespace` or `off`,
 or disable the watchdog workflow.

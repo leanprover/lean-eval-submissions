@@ -59,6 +59,14 @@ def infrastructure_failure(succeeded: str | None, infrastructure: str | None) ->
     return succeeded not in {'true', 'false'} or infrastructure == 'true'
 
 
+def receipt_from(receipt: pathlib.Path | None, run_attempt: str) -> bool:
+    try:
+        value = json.loads(receipt.read_text()) if receipt else None
+    except (OSError, ValueError):
+        return False
+    return isinstance(value, dict) and str(value.get('workflow_run_attempt')) == run_attempt
+
+
 def decide(login: str, entries: object, job: dict, report: dict | None = None,
            infrastructure: bool = False) -> dict:
     if infrastructure:
@@ -96,13 +104,20 @@ def main() -> int:
     parser.add_argument('--standard-succeeded',
                         help="the standard attempt's `succeeded` output, possibly empty")
     parser.add_argument('--standard-infrastructure-failure', default='')
+    parser.add_argument('--receipt', type=pathlib.Path,
+                        help="the standard attempt's evaluation-terminal.json")
+    parser.add_argument('--expected-run-attempt',
+                        help='run attempt that produced the standard outcome')
     args = parser.parse_args()
     infrastructure = infrastructure_failure(args.standard_succeeded,
                                             args.standard_infrastructure_failure)
     jobs = json.loads(args.jobs.read_text())['jobs']
-    job = next((job for job in jobs if job['name'].startswith('evaluate_standard /')), {})
+    job = next((job for job in jobs if job['name'] == 'evaluate_standard / evaluate'), {})
     report = (json.loads(args.report.read_text())
               if args.report and args.report.is_file() else None)
+    if args.expected_run_attempt is not None and not receipt_from(args.receipt, args.expected_run_attempt):
+        # An older attempt's same-named artifact says nothing about this one.
+        report = None
     entries = (json.loads(args.allowlist.read_text())
                if not infrastructure and resource_failure(job, report) else [])
     result = decide(args.submitter, entries, job, report, infrastructure)

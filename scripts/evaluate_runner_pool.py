@@ -47,7 +47,7 @@ def labels(pool: str, tier: str) -> list[str] | None:
     """Runner labels for an attempt, or None when the attempt is held."""
     if tier not in TIERS:
         raise ValueError(f"unknown runner tier {tier!r}")
-    return POOLS.get(pool, {}).get(tier)
+    return POOLS.get(pool.lower(), {}).get(tier)
 
 
 def serves(pool: str, tier: str) -> bool:

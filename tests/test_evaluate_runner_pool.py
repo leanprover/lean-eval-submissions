@@ -135,6 +135,28 @@ class SubmissionWorkflowTests(unittest.TestCase):
         self.assertIn('--standard-succeeded "$STANDARD_SUCCEEDED"', escalation)
         self.assertIn('--standard-infrastructure-failure "$STANDARD_INFRASTRUCTURE_FAILURE"', escalation)
 
+    def test_evidence_is_bound_to_the_attempt_that_produced_it(self) -> None:
+        escalation = job(SUBMISSION, "escalation")
+        self.assertIn('--expected-run-attempt "$STANDARD_RUN_ATTEMPT"', escalation)
+        self.assertIn("--receipt /tmp/standard-results/evaluation-terminal.json", escalation)
+        state = job(SUBMISSION, "evaluation_state")
+        self.assertIn("needs.evaluate.outputs.infrastructure_failure == 'false'", state)
+        self.assertIn("EVALUATION_RUN_ATTEMPT: ${{ needs.evaluate.outputs.evaluation_run_attempt }}", state)
+        self.assertLess(state.index("evaluation evidence comes from another run attempt"),
+                        state.index("scripts/build_evaluation_completion.py"))
+        self.assertIn('echo "run_attempt=$GITHUB_RUN_ATTEMPT"', ATTEMPT)
+        self.assertIn('--workflow-run-attempt "$GITHUB_RUN_ATTEMPT"', ATTEMPT)
+
+    def test_a_baif_evaluation_without_its_report_is_infrastructure(self) -> None:
+        record = ATTEMPT.split("infrastructure_failure=false", 1)[1]
+        self.assertIn('[ "$RUNNER_POOL" = baif ] && [ ! -f "$report" ]', record)
+        self.assertIn('"host_memory_pressure"', record)
+
+    def test_pool_lookup_is_case_insensitive_like_github(self) -> None:
+        self.assertEqual(pool.labels("BAIF", "large"), pool.labels("baif", "large"))
+        self.assertTrue(pool.serves("Namespace", "standard"))
+        self.assertFalse(pool.serves("Off", "standard"))
+
     def test_attempt_job_names_match_the_watchdog(self) -> None:
         for tier in pool.TIERS:
             self.assertIn(f"\n  evaluate_{tier}:\n", SUBMISSION)
@@ -152,6 +174,9 @@ class WatchdogWorkflowTests(unittest.TestCase):
                          if line.strip() and not line.strip().startswith("#"))
         self.assertEqual(granted, ["actions: write", "checks: read", "contents: read", "issues: write"])
         self.assertIn("cancel-in-progress: false", WATCHDOG)
+
+    def test_manual_dispatch_scans_every_recent_run(self) -> None:
+        self.assertIn('if [ "$EVENT_NAME" = workflow_dispatch ]; then full=(--full); fi', WATCHDOG)
 
     def test_admin_app_is_optional_and_repository_scoped(self) -> None:
         mint = WATCHDOG.split("      - name: Mint lean-eval-runner-watchdog installation token\n", 1)[1]

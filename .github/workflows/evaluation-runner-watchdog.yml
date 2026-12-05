@@ -54,9 +54,12 @@ jobs:
           RUNNER_ADMIN_TOKEN: ${{ steps.admin_token.outputs.token }}
           RUNNER_POOL: ${{ vars.EVALUATE_RUNNER_POOL }}
           REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          python3 scripts/evaluation_runner_watchdog.py \
+          full=()
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then full=(--full); fi
+          python3 scripts/evaluation_runner_watchdog.py "${full[@]}" \
             --repository "$REPOSITORY" \
             --pool "$RUNNER_POOL" \
             --owner @kim-em \

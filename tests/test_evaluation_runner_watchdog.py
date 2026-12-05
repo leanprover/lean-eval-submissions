@@ -11,7 +11,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import evaluation_runner_watchdog as watchdog  # noqa: E402
-from evaluation_runner_watchdog import Run, plan  # noqa: E402
+from evaluation_runner_watchdog import Action, Run, plan  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 5, 12, 0, tzinfo=dt.timezone.utc)
 REPOSITORY = "leanprover/lean-eval-submissions"
@@ -50,6 +50,11 @@ def runner(label: str, status: str = "online", busy: bool = False) -> dict:
 
 IDLE = [runner("lean-eval-baif-standard"), runner("lean-eval-baif-standard"),
         runner("lean-eval-baif-large")]
+LONG_AGO = NOW - dt.timedelta(hours=1)
+
+
+def ids(actions: list[Action]) -> list[tuple[int, int, str]]:
+    return [(item.run_id, item.attempt, item.tier) for item in actions]
 
 
 class PlanTests(unittest.TestCase):
@@ -64,13 +69,13 @@ class PlanTests(unittest.TestCase):
         busy = [runner("lean-eval-baif-standard", busy=True)] * 2
         result = plan(NOW, "baif", [queued_run(1, "standard", 16)], busy, True)
         self.assertEqual(result.set_pool, "baif-degraded")
-        self.assertEqual(result.reroute, [(1, 1, "standard")])
+        self.assertEqual(result.reroute, [Action(1, 1, "standard", 10, 11)])
 
     def test_no_online_runner_falls_back_without_waiting(self) -> None:
         offline = [runner("lean-eval-baif-standard", status="offline")]
         result = plan(NOW, "baif", [queued_run(1, "standard", 1)], offline, True)
         self.assertEqual(result.set_pool, "baif-degraded")
-        self.assertEqual(result.reroute, [(1, 1, "standard")])
+        self.assertEqual(ids(result.reroute), [(1, 1, "standard")])
         self.assertIn("no BAIF runner is online", result.health)
 
     def test_without_admin_token_asks_an_operator_instead_of_flipping(self) -> None:
@@ -86,50 +91,61 @@ class PlanTests(unittest.TestCase):
             self.assertIsNone(result.set_pool, pool)
             self.assertIsNone(result.flip_needed, pool)
 
-    def test_degraded_recovers_only_with_an_idle_standard_runner(self) -> None:
+    def test_degraded_recovers_only_when_healthy_idle_and_settled(self) -> None:
         busy = [runner("lean-eval-baif-standard", busy=True)]
-        self.assertIsNone(plan(NOW, "baif-degraded", [], busy, True).set_pool)
-        self.assertIsNone(plan(NOW, "baif-degraded", [], None, True).set_pool)
-        self.assertEqual(plan(NOW, "baif-degraded", [], IDLE, True).set_pool, "baif")
+        self.assertIsNone(plan(NOW, "baif-degraded", [], busy, True, LONG_AGO).set_pool)
+        self.assertIsNone(plan(NOW, "baif-degraded", [], None, True, LONG_AGO).set_pool)
+        self.assertEqual(plan(NOW, "baif-degraded", [], IDLE, True, LONG_AGO).set_pool, "baif")
+        # Cooldown after the last change, and no recovery while still unhealthy.
+        recent = NOW - dt.timedelta(minutes=10)
+        self.assertIsNone(plan(NOW, "baif-degraded", [], IDLE, True, recent).set_pool)
+        self.assertIsNone(plan(NOW, "baif-degraded", [], IDLE, True, None).set_pool)
+        overdue = plan(NOW, "baif-degraded", [queued_run(1, "standard", 30)], IDLE, True, LONG_AGO)
+        self.assertIsNone(overdue.set_pool)
+        self.assertEqual(ids(overdue.reroute), [(1, 1, "standard")])
 
-    def test_large_waits_while_a_large_runner_is_online_until_the_hard_limit(self) -> None:
+    def test_pool_values_compare_case_insensitively_like_github(self) -> None:
+        result = plan(NOW, "BAIF", [queued_run(1, "standard", 1), queued_run(2, "large", 1)], IDLE, True)
+        self.assertEqual((result.cancel, result.reroute, result.set_pool), ([], [], None))
+        self.assertEqual(plan(NOW, "Off", [queued_run(1, "standard", 1)], None, False).cancel[0].run_id, 1)
+
+    def test_large_waits_only_behind_a_busy_large_slot_until_the_hard_limit(self) -> None:
         busy_large = [runner("lean-eval-baif-standard"), runner("lean-eval-baif-large", busy=True)]
         self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 300)], busy_large, True).cancel, [])
-        self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 20 * 60 + 1)], busy_large, True).cancel,
-                         [(1, "large")])
-        no_large = [runner("lean-eval-baif-standard")]
-        self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 60)], no_large, True).cancel, [])
-        self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 121)], no_large, True).cancel,
-                         [(1, "large")])
-        # Without runner data the two-hour limit applies.
-        self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 121)], None, False).cancel,
-                         [(1, "large")])
+        self.assertEqual(ids(plan(NOW, "baif", [queued_run(1, "large", 20 * 60 + 1)], busy_large, True).cancel),
+                         [(1, 1, "large")])
+        # An idle large runner that has not taken the job in 2 hours is broken.
+        for runners in ([runner("lean-eval-baif-standard")], IDLE, None):
+            self.assertEqual(plan(NOW, "baif", [queued_run(1, "large", 60)], runners, True).cancel, [])
+            self.assertEqual(ids(plan(NOW, "baif", [queued_run(1, "large", 121)], runners, True).cancel),
+                             [(1, 1, "large")])
         # Degraded mode keeps large attempts queued for BAIF.
         self.assertEqual(plan(NOW, "baif-degraded", [queued_run(1, "large", 30)], None, False).cancel, [])
 
     def test_off_cancels_everything_queued_on_baif(self) -> None:
         result = plan(NOW, "off", [queued_run(1, "standard", 1), queued_run(2, "large", 1)], None, False)
-        self.assertEqual(result.cancel, [(1, "standard"), (2, "large")])
+        self.assertEqual(ids(result.cancel), [(1, 1, "standard"), (2, 1, "large")])
         self.assertEqual(result.reroute, [])
 
     def test_namespace_reroutes_both_tiers(self) -> None:
         result = plan(NOW, "namespace", [queued_run(1, "standard", 1), queued_run(2, "large", 1)], None, False)
-        self.assertEqual(result.reroute, [(1, 1, "standard"), (2, 1, "large")])
+        self.assertEqual(ids(result.reroute), [(1, 1, "standard"), (2, 1, "large")])
 
     def test_held_runs_are_rerun_when_the_pool_serves_them(self) -> None:
         runs = [held_run(1), held_run(2, "large")]
         result = plan(NOW, "baif", runs, IDLE, True)
-        self.assertEqual(result.rerun, [(1, 1, "standard"), (2, 1, "large")])
+        # The planned job is the held attempt's runner_pool job.
+        self.assertEqual(result.rerun, [Action(1, 1, "standard", 10), Action(2, 1, "large", 22)])
         degraded = plan(NOW, "github", runs, None, False)
-        self.assertEqual(degraded.rerun, [(1, 1, "standard")])
+        self.assertEqual(ids(degraded.rerun), [(1, 1, "standard")])
         self.assertEqual([(item[0], item[2]) for item in degraded.operator], [(2, "large")])
 
     def test_infrastructure_retries_are_bounded(self) -> None:
         result = plan(NOW, "baif", [held_run(1, attempt=2), held_run(2, attempt=3)], IDLE, True)
-        self.assertEqual(result.rerun, [(1, 2, "standard")])
+        self.assertEqual(ids(result.rerun), [(1, 2, "standard")])
         self.assertEqual(result.operator, [(2, 3, "standard", "infrastructure retries exhausted")])
-        self.assertEqual(plan(NOW, "baif", [queued_run(3, "standard", 1, attempt=3)],
-                              [], True).cancel, [(3, "standard")])
+        self.assertEqual(ids(plan(NOW, "baif", [queued_run(3, "standard", 1, attempt=3)],
+                                  [], True).cancel), [(3, 3, "standard")])
 
     def test_held_runs_past_the_artifact_window_need_a_fresh_dispatch(self) -> None:
         result = plan(NOW, "baif", [held_run(1, days=6.5)], IDLE, True)
@@ -145,7 +161,7 @@ class PlanTests(unittest.TestCase):
         result = plan(NOW, "baif", [failed, cancelled], IDLE, True)
         self.assertEqual((result.rerun, result.operator), ([], []))
         cancelled.cancelled_by_watchdog = True
-        self.assertEqual(plan(NOW, "baif", [cancelled], IDLE, True).rerun, [(2, 1, "standard")])
+        self.assertEqual(ids(plan(NOW, "baif", [cancelled], IDLE, True).rerun), [(2, 1, "standard")])
         # A large attempt the watchdog gave up on waits for an operator.
         large = queued_run(3, "large", 1)
         large.status, large.conclusion, large.cancelled_by_watchdog = "completed", "cancelled", True
@@ -167,6 +183,8 @@ class FakeGh:
         key = " ".join(args[1:])
         for prefix, value in self.responses.items():
             if key.startswith(prefix):
+                if hasattr(value, "__next__"):
+                    value = next(value)
                 return subprocess.CompletedProcess(args, 0, json.dumps(value), "")
         return subprocess.CompletedProcess(args, 0, "", "")
 
@@ -177,14 +195,16 @@ class ExecuteTests(unittest.TestCase):
         return watchdog.GitHub(REPOSITORY, "admin-token", runner=fake), fake
 
     def test_reroute_cancels_waits_and_reruns_the_runner_pool_job(self) -> None:
+        states = iter([{"status": "in_progress", "run_attempt": 1},
+                       {"status": "completed", "run_attempt": 1}])
         github, fake = self.github({
-            f"api repos/{REPOSITORY}/actions/runs/7/jobs": {"jobs": [
-                {"id": 70, "name": "evaluate_standard / runner_pool"}]},
-            f"api repos/{REPOSITORY}/actions/runs/7": {"status": "completed", "run_attempt": 1},
+            f"api repos/{REPOSITORY}/actions/variables/": {"value": "baif", "updated_at": stamp(60)},
+            f"api repos/{REPOSITORY}/actions/jobs/71": {"status": "queued"},
+            f"api repos/{REPOSITORY}/actions/runs/7": states,
             f"api --paginate --slurp repos/{REPOSITORY}/issues": [[]],
         })
         result = watchdog.Plan(pool="baif-degraded", set_pool="baif-degraded",
-                               reroute=[(7, 1, "standard")])
+                               reroute=[Action(7, 1, "standard", 70, 71)])
         outcomes = watchdog.execute(github, result, "baif", "@kim-em", sleep=lambda _: None)
         writes = [call for call in fake.calls if "-X" in call]
         self.assertEqual(writes[0], ["api", "-X", "PATCH",
@@ -192,22 +212,54 @@ class ExecuteTests(unittest.TestCase):
                                      "-f", "name=EVALUATE_RUNNER_POOL", "-f", "value=baif-degraded"])
         self.assertEqual(writes[1], ["api", "-X", "POST", f"repos/{REPOSITORY}/actions/runs/7/cancel"])
         self.assertEqual(writes[2], ["api", "-X", "POST", f"repos/{REPOSITORY}/actions/jobs/70/rerun"])
-        # Only the variable write uses the runner-admin token.
-        self.assertEqual(fake.tokens[0], "admin-token")
-        self.assertNotIn("admin-token", fake.tokens[1:])
+        # Only the variable read and write use the runner-admin token.
+        self.assertEqual(fake.tokens[:2], ["admin-token", "admin-token"])
+        self.assertNotIn("admin-token", fake.tokens[2:])
         self.assertIn("rerouted standard attempt of 7", outcomes)
         create = next(call for call in fake.calls if call[:2] == ["issue", "create"])
         self.assertIn(watchdog.ISSUE_MARKER, create[-1])
         self.assertIn("to `baif-degraded`", create[-1])
 
-    def test_reroute_skips_a_run_someone_else_already_reran(self) -> None:
+    def test_stale_plans_never_mutate_a_newer_attempt(self) -> None:
+        # The run moved on to attempt 2 (re-run, cancelled or failed by someone
+        # else) after the plan saw attempt 1: no cancel and no re-run.
         github, fake = self.github({
             f"api repos/{REPOSITORY}/actions/runs/7": {"status": "completed", "run_attempt": 2},
+            f"api repos/{REPOSITORY}/actions/runs/8": {"status": "in_progress", "run_attempt": 2},
             f"api --paginate --slurp repos/{REPOSITORY}/issues": [[]],
         })
-        result = watchdog.Plan(pool="github", reroute=[(7, 1, "standard")])
+        result = watchdog.Plan(pool="github", reroute=[Action(8, 1, "standard", 80, 81)],
+                               cancel=[Action(8, 1, "large", 82, 83)],
+                               rerun=[Action(7, 1, "standard", 70)])
         watchdog.execute(github, result, "github", "@kim-em", sleep=lambda _: None)
-        self.assertFalse(any("rerun" in " ".join(call) for call in fake.calls))
+        self.assertEqual([call for call in fake.calls if "-X" in call], [])
+
+    def test_a_job_that_started_meanwhile_is_not_cancelled(self) -> None:
+        github, fake = self.github({
+            f"api repos/{REPOSITORY}/actions/runs/8": {"status": "in_progress", "run_attempt": 1},
+            f"api repos/{REPOSITORY}/actions/jobs/81": {"status": "in_progress"},
+            f"api --paginate --slurp repos/{REPOSITORY}/issues": [[]],
+        })
+        result = watchdog.Plan(pool="github", reroute=[Action(8, 1, "standard", 80, 81)])
+        watchdog.execute(github, result, "github", "@kim-em", sleep=lambda _: None)
+        self.assertEqual([call for call in fake.calls if "-X" in call], [])
+
+    def test_a_concurrent_human_pool_change_wins(self) -> None:
+        github, fake = self.github({
+            f"api repos/{REPOSITORY}/actions/variables/": {"value": "off", "updated_at": stamp(1)},
+        })
+        result = watchdog.Plan(pool="baif", set_pool="baif", reroute=[Action(8, 1, "standard", 80, 81)])
+        outcomes = watchdog.execute(github, result, "baif-degraded", "@kim-em", sleep=lambda _: None)
+        self.assertEqual([call for call in fake.calls if "-X" in call], [])
+        self.assertIn("no action taken", outcomes[0])
+
+    def test_a_partial_scan_never_closes_the_incident(self) -> None:
+        issue = {"number": 5, "title": watchdog.ISSUE_TITLE, "body": watchdog.ISSUE_MARKER,
+                 "user": {"login": watchdog.BOT_LOGIN}}
+        github, fake = self.github({f"api --paginate --slurp repos/{REPOSITORY}/issues?": [[issue]]})
+        partial = watchdog.Plan(pool="baif", complete=False)
+        self.assertEqual(watchdog.reconcile_incident(github, partial, "baif", "@kim-em"), "unchanged")
+        self.assertFalse(any(call[:2] == ["issue", "close"] for call in fake.calls))
 
     def test_incident_records_each_entry_once_and_closes_when_healthy(self) -> None:
         issue = {"number": 5, "title": watchdog.ISSUE_TITLE,
