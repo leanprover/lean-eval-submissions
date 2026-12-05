@@ -122,6 +122,5 @@ final operation deploys the same reviewed code in durable mode without lease
 bindings. The separate recovery workflow is disable-only cleanup, not the
 lease safety boundary.
 
-Issue intake remains available throughout the shadow period. Enabling the
-Worker does not authorize closing the issue form; the four-week and adoption
-gates are independent.
+The legacy GitHub Issue intake lane has been removed; `submission.yml` runs
+only on Worker `workflow_dispatch`.

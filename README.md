@@ -5,10 +5,10 @@ The submission pipeline and the stored results for the
 
 This repository owns two things:
 
-- **The submission process** — the issue intake, the `submission`
-  workflow that fetches a submission, evaluates it with
-  [comparator](https://github.com/leanprover/comparator), and records the
-  outcome, and the reconciler that catches stranded submission issues.
+- **The submission process** — the `submission` workflow, dispatched by
+  the LeanEval submission service, that fetches a submission, evaluates it
+  with [comparator](https://github.com/leanprover/comparator), and records
+  the outcome.
 - **The results store** — `results/<github-login>.json`, the append-only
   public log of solved problems.
 
@@ -20,8 +20,9 @@ The public leaderboard that renders these results is
 
 ## Submitting a solution
 
-The preferred submission path is the
+Submit through the
 [**LeanEval submission service**](https://lean-lang.org/eval/submit/).
+GitHub issues in this repository are not submissions and are not evaluated.
 
 Before submitting through the service, install both read-only Apps on only the
 repository you intend to submit:
@@ -68,32 +69,11 @@ work. An owner may have at most four active submissions; completed and terminal
 submissions, and incomplete submissions older than 24 hours, do not occupy a
 slot.
 
-GitHub issue intake remains available during the transition and is
-provisionally scheduled to close no earlier than `2026-09-30T06:57:10Z`.
-Closure is not automatic: issue intake will remain open if a severity-high
-incident is unresolved or the adoption, service-stability, or final historical
-cutoff and append-only delta gates have not passed. Any closure will be
-confirmed separately.
-
-While issue intake remains open, you can use the
-[**Submit benchmark solution**](https://github.com/leanprover/lean-eval-submissions/issues/new?template=submit.yml)
-form. Point it at any content that contains at least one
-`lakefile.toml` whose `name` matches a benchmark problem id with a
-`Submission.lean` alongside it — a generated workspace, a fork of
-`leanprover/lean-eval` with changes under `generated/`, a repo with
-several workspaces, or a public gist. The CI walks the content and tries
-every match.
-
-The legacy issue workflow discovers every matching workspace. In contrast, the
-submission service evaluates only the exact problem selected in the request.
+The service evaluates only the exact problem selected in the request.
 The exact repository snapshot is privately fetched, archived, built, and
 executed. It is not published before the selected release time; only results
 and submitted metadata are public during the embargo or when source is
 withheld. Do not include secrets in a submitted repository or its metadata.
-
-If you use the legacy issue path and your submission lives in a **private** repository, install the
-`lean-eval-bot` GitHub App on it so the CI can clone it:
-**<https://github.com/apps/lean-eval-bot>**.
 
 ### Headless service contract
 
@@ -119,43 +99,6 @@ shape:
 
 Unknown fields and older schema versions are rejected. The server returns the
 canonical problem group and statement revision in the receipt.
-
-### Legacy issue submission through the GitHub API
-
-API-created issues are supported. Create an issue whose title starts with
-`[submission] ` and whose body uses the same rendered Markdown sections as
-the [submission Issue Form](.github/ISSUE_TEMPLATE/submit.yml). For example,
-`gh issue create --repo leanprover/lean-eval-submissions --title
-'[submission] my proof' --body-file submission.md` uses the GitHub API.
-
-The body must include the required `Submission URL`, `Model`, exact-solution
-publication fields, and all three checked acknowledgements. Do not depend on
-the API request's `labels` field: GitHub drops labels requested by issue
-authors without triage permission. The intake workflow validates a complete
-submission body, applies the `submission` label, and starts evaluation.
-
-### Legacy issue publication metadata
-
-LeanEval supports open science and does not prohibit publishing exact
-solutions. Public solutions can help library development and let others
-study and build on the work. They can also be copied directly or enter
-future model-training data, reducing our ability to treat those problems
-as unseen evaluation data.
-
-The submission form asks you to choose one of three statuses:
-
-- **Public**, with the actual publication date in `YYYY-MM-DD` format.
-- **Private, but publication is planned**, with your current best estimate
-  of the intended publication date in `YYYY-MM-DD` format. This is a
-  submission-time snapshot, not a commitment.
-- **Private, with no current publication plan**.
-
-These three choices apply only to the temporary legacy issue form. New service
-submissions use the scheduled-or-withheld policy above. There is no required
-embargo for legacy issue submissions. Please consider the tradeoffs when deciding
-whether and when to publish. Methods, tooling, prompts, aggregate results,
-and reusable library contributions can be published without publishing the
-exact benchmark solutions.
 
 ### Audit archive
 
@@ -209,10 +152,10 @@ the same user no longer proves it.
       "declared_model": "Claude Opus 4.7",
       "accepted_at": "2026-05-01T03:16:18Z",
       "benchmark_commit": "953d54a7af5038566775507761e48e365e7feb3b",
-      "intake": {"kind": "issue", "issue_number": 45},
+      "intake": {"kind": "server", "submission_id": "0198c4ee-7d2d-7b35-8d20-cd5db8aa9a6f"},
       "submission": {
-        "kind": "gist",
-        "repo": "kim-em/22bad2dccd67bcca0df87c01d072ef39",
+        "kind": "github_repo",
+        "repo": "kim-em/proofs",
         "ref": "567b8d1feebbc6ccbb1f8ebb0a7bbcf5e914f135",
         "public": true
       },
@@ -254,15 +197,11 @@ submission service
   → evaluate only the accepted problem and record its terminal lifecycle
   → write any accepted immutable Result
   → refresh the lifecycle-aware leaderboard
-
-legacy submission issue (temporary overlap)
-  → validate issue metadata and scan matching workspaces
-  → archive, evaluate, and append accepted Results
 ```
 
-`submission-reconciler.yml` is an hourly safety net: it closes submission
-issues that never received a bot comment (workflow disabled, runner died,
-etc.).
+Results recorded before the service existed came from a retired GitHub Issue
+Form lane and carry `"intake": {"kind": "issue", "issue_number": N}`. Those
+records are immutable and remain valid; no new record uses that shape.
 
 ## Operator notes
 

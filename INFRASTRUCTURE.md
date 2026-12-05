@@ -81,8 +81,8 @@ No LeanEval resource is hosted in the unrelated
 
 No dedicated hostname or DNS change is required. The leaderboard keeps problem
 statements visible and sends users from `https://lean-lang.org/eval/submit/`
-to the production Worker origin. Issue intake remains
-available through no earlier than `2026-09-30T06:57:10Z`.
+to the production Worker origin. The legacy GitHub Issue intake lane has been
+removed.
 
 | Environment | Intake Worker | Broker Worker | Replay Worker / container application |
 | --- | --- | --- | --- |

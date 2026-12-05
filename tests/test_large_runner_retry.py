@@ -160,7 +160,7 @@ class RetryTests(unittest.TestCase):
 
     def test_normalizer_selects_only_the_final_attempt(self) -> None:
         text = (ROOT / '.github/workflows/submission.yml').read_text()
-        normalize = text.split('\n  evaluate:', 1)[1].split('\n  archive_issue:', 1)[0]
+        normalize = text.split('\n  evaluate:', 1)[1].split('\n  archive_server:', 1)[0]
         script = normalize.split('        run: |\n', 1)[1]
         script = '\n'.join(line[10:] for line in script.splitlines())
         cases = [

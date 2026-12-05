@@ -34,7 +34,8 @@ archives/
     {submission-uuidv7}.json               # sidecar schema version 2, UUID-keyed
 ```
 
-The first layout is retained for existing GitHub Issue intake. Server intake
+The first layout holds archives from the retired GitHub Issue lane; no new
+archive uses it, but its records stay readable. Server intake
 uses a canonical lowercase UUIDv7 and the second layout, where `uuid-prefix`
 is the first two hexadecimal digits of the UUID with hyphens removed. The two
 identity modes are deliberately unambiguous: a legacy metadata record has an
@@ -66,8 +67,7 @@ Three ordered pieces live inside the existing `submission.yml`:
    and uploads no source or ciphertext transport artifact.
 2. **State acknowledgement for server intake.** A source-free callback job
    records the verified immutable locator. Evaluation cannot begin until that
-   acknowledgement succeeds. Issue intake skips this callback but still waits
-   for archive persistence.
+   acknowledgement succeeds.
 3. **Independent evaluation fetch.** The evaluation job checks out the exact
    benchmark commit frozen by archive, independently refetches the source, and
    compares the deterministic metadata digest before running untrusted Lean.
@@ -174,8 +174,8 @@ Concretely:
   symmetry and forensic completeness, but a deleted upstream remains
   primarily a problem for the submitter's own repo, not for the
   archive.
-- **Anonymity.** Submissions are not anonymous in the leaderboard, in
-  the issue, or in the sidecar. The archive's privacy guarantee is
+- **Anonymity.** Submissions are not anonymous in the leaderboard
+  or in the sidecar. The archive's privacy guarantee is
   about *source bytes*, not about whether a given submitter
   participated.
 
@@ -212,12 +212,10 @@ mkdir /tmp/source && tar -xzf /tmp/source.tar.gz -C /tmp/source
 
 The cap applies to the **compressed gzipped tar**, after stripping `.git`:
 1 GB (1,000,000,000 bytes) by default and 10 GB (10,000,000,000 bytes) for
-`classification_finite_simple_groups`. Both workflows and both encryption
-backstops use `scripts/submission_limits.py`. The service uses its exact selected
-problem ID; legacy issue intake uses the evaluator’s static workspace matcher against the
-trusted generated baseline. Only a changed CFSG `Submission.lean` receives the
-larger cap; a pristine CFSG workspace in a benchmark fork does not qualify.
-Submitted Lean is never evaluated during this admission check.
+`classification_finite_simple_groups`. The archive workflow and both encryption
+backstops use `scripts/submission_limits.py`, keyed on the service's exact
+selected problem ID. Submitted Lean is never evaluated during this admission
+check.
 
 New ciphertexts up to 30,000,000 bytes remain ordinary age files; existing raw
 archives up to 100 MiB remain readable. Above the new upload threshold, the canonical
@@ -270,9 +268,9 @@ chunk rather than by the archive. Its own bound is still 11 MiB of
 ciphertext while the new transport is proven; raising it to match this
 cap is now a constants change rather than transport work.
 
-A submission over the cap is rejected at the workflow level: the
-issue is commented and closed, no evaluation is run, no leaderboard
-update happens, and no audit entry is created.
+A submission over the cap is rejected at the workflow level: no
+evaluation is run, no leaderboard update happens, and no audit entry is
+created.
 
 ## Backfill
 

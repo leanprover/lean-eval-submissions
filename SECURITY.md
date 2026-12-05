@@ -19,7 +19,7 @@ This document explains why we believe the lean-eval submission pipeline
 is resistant to adversarial submissions, what assumptions it depends on,
 and where a future red-teamer should look first.
 
-It covers the **submission pipeline** — issue intake, fetching submission
+It covers the **submission pipeline** — Worker-dispatched intake, fetching submission
 source, the evaluation workflow, and recording results. The
 **Lake comparator / bubblewrap sandbox** that actually bounds untrusted Lean —
 the Challenge/Submission/Solution architecture, where untrusted code
@@ -37,14 +37,12 @@ strong as the sandbox guarantees there.
 
 The attacker controls:
 
-- One submission they file as a GitHub issue: a public/private GitHub
-  repo (or public gist) containing `Submission.lean` and any number of
-  files under `Submission/**/*.lean`. Nothing else from the submission
-  source is consumed.
-- The freeform `model` and `production_description` fields in the issue
-  body.
-- Whether they submit through the web Issue Form or the GitHub API. A
-  well-formed submission can trigger evaluation through either path.
+- One submission they make through the LeanEval submission service: an
+  exact commit of a GitHub repository containing `Submission.lean` and any
+  number of files under `Submission/**/*.lean`. Nothing else from the
+  submission source is consumed.
+- The freeform declared model and production metadata fields of that
+  submission.
 
 The attacker does not control:
 
@@ -62,13 +60,9 @@ The attacker does not control:
 The goal we resist: **a submitter receiving credit on the leaderboard
 for a theorem they have not actually proved.**
 
-The `submission` label is a routing signal, not an authorization boundary.
-The web Issue Form applies it directly. For API-created issues, the `intake`
-job validates the current form shape, required publication declaration,
-supported source URL, and three checked acknowledgements before applying the
-label and allowing evaluation. Malformed API issues stay unlabeled. The
-security boundary remains the pristine benchmark overlay and comparator's
-bubblewrap sandbox, not the intake label.
+`submission.yml` runs only on `workflow_dispatch` from the Worker; GitHub
+issues never start it. The security boundary remains the pristine benchmark
+overlay and comparator's bubblewrap sandbox, not intake validation.
 
 ## 2. Submission confidentiality
 
@@ -85,8 +79,8 @@ properties of `submission.yml`'s structure that we do not actively probe:
   (`tests/test_submission_workflow.py` asserts they stay merged.)
 - Larger-runner retries independently refetch the same frozen source on the
   new runner and verify the archive's metadata digest again. Only source-free
-  result/diagnostic artifacts cross attempts. A trusted job checks the issue
-  author or Worker-verified submitter against the allowlist on protected main;
+  result/diagnostic artifacts cross attempts. A trusted job checks the
+  Worker-verified submitter against the allowlist on protected main;
   the runner executing submitted Lean cannot authorize its own escalation.
 - `APP_INSTALLATION_TOKEN` is scoped to the env of the single
   `Fetch submission` step.
@@ -117,16 +111,17 @@ not something we actively probe. Submitters who require confidentiality
 should audit the workflow themselves before relying on this.
 
 **Audit retention.** Every successfully fetched submission has its
-compressed source tarball (≤ 1 GB by default, or ≤ 10 GB for CFSG) `age`-encrypted to the recipient
-list in `.audit/recipients.txt` and pushed to the private
-`leanprover/lean-eval-audit` repo for indefinite retention. The
-ciphertext is decryptable only by holders of the matching SSH/age
-private keys; the unencrypted sidecar JSON records issue, submitter,
-repo+ref, model, provenance, and integrity digests. Older sidecars may also
+compressed source tarball (≤ 1 GB by default, or ≤ 10 GB for CFSG) `age`-encrypted
+and pushed to the private `leanprover/lean-eval-audit` repo for indefinite
+retention. Archives from the retired GitHub Issue lane were encrypted to the
+recipient list in `.audit/recipients.txt` and are decryptable only by holders
+of the matching SSH/age private keys; service archives use the per-submission
+key envelope described below. The unencrypted sidecar JSON records the submission
+identity, submitter, repo+ref, model, provenance, and integrity digests. Older sidecars may also
 carry the evaluator verdict; current archives are durably committed before an
 evaluation verdict exists. This is disclosed to
-submitters via the third acknowledgement on the submission Issue Form
-and the "Audit archive" section of the README. See
+submitters in the intake terms they accept and in the "Audit archive"
+section of the README. See
 [`docs/audit-archive.md`](docs/audit-archive.md) for the threat model
 and key custody story. The `record` job is gated on the `archive` job
 succeeding, so a recorded leaderboard entry always implies a durable
@@ -139,8 +134,9 @@ repository/commit/path/ciphertext-digest locator and verifies the encrypted
 bytes at that exact commit. New ciphertexts above 30,000,000 bytes use a manifest and 30 MB encrypted
 parts, all committed before the
 sidecar. Verification binds every part to the same immutable commit and checks
-the reassembled ciphertext digest before emitting the locator. Issue intake
-uses the same storage format under its existing archive paths.
+the reassembled ciphertext digest before emitting the locator. Archives from
+the retired GitHub Issue lane remain readable under their original
+`audit/YYYY/MM/` paths.
 
 The trusted archive job now independently fetches the exact source commit and
 persists the encrypted archive before evaluation starts. The evaluation job
@@ -209,7 +205,7 @@ The `record` job then writes the result. It uses **two checkouts of this
 repo**: a read-only `code/` checkout (pinned to the workflow SHA, supplies
 `update_leaderboard.py`) and a writable `results-store/` checkout. The
 push-retry loop resets `results-store/` to the selected protected Results
-branch (`main` for production/issues, `staging-results` for staging) between attempts;
+branch (`main` for production, `staging-results` for staging) between attempts;
 keeping the script in a separate checkout means the loop cannot reset the
 running script out from under itself.
 
@@ -252,7 +248,7 @@ when public intake is disabled.
 - **Leaderboard redeploy.** After a successful results push the job fires
   a `results-advanced` `repository_dispatch` at
   `leanprover/lean-eval-leaderboard`. Dispatch failure after a successful
-  push is surfaced as an operator-actionable issue comment, not a job
+  push is surfaced as a workflow warning, not a job
   failure — the data advanced even if the site did not.
 
 ## 5. Soft spots — where to look first
@@ -261,17 +257,16 @@ Submission-pipeline soft spots. Comparator/sandbox soft spots are in
 `leanprover/lean-eval`'s `SECURITY.md` §7.
 
 1. **HTML escaping of freeform fields on the leaderboard.** The `model`
-   and `production_description` fields are unbounded freeform text from
-   the issue body, propagated into the results store and rendered by the
+   and `production_description` fields are freeform text from
+   the submission, propagated into the results store and rendered by the
    leaderboard site. The renderer should escape, but this has not been
    explicitly probed.
 2. **Freeform `model` length.** `update_leaderboard.py` validates
    `production_description` length but not `model`. A pathological
    `model` value cannot grant credit, but can pollute the results JSON.
-3. **Public intake can consume CI capacity.** Anyone can submit a
-   well-formed issue through the web form or API and trigger evaluation.
-   Intake validation rejects malformed API issues but is not an
-   authorization or anti-abuse boundary; repository Actions limits and
+3. **Public intake can consume CI capacity.** Anyone who passes the
+   service's source verification can trigger evaluation. The Worker's
+   per-owner active-submission limit, repository Actions limits, and
    operator moderation remain the resource-abuse controls.
 4. **Cross-repo benchmark drift.** The pipeline scores against
    `leanprover/lean-eval@main` HEAD while the leaderboard site renders a
@@ -294,8 +289,7 @@ Submission-pipeline soft spots. Comparator/sandbox soft spots are in
   — the comparator/sandbox security model this pipeline depends on.
 - [`leanprover/comparator`](https://github.com/leanprover/comparator) — the verifier.
 - `scripts/fetch_submission.py`, `scripts/evaluate_submission.py`,
-  `scripts/update_leaderboard.py`, `scripts/reconcile_orphan_submissions.py`
-  — the pipeline scripts.
-- `.github/workflows/submission.yml`, `.github/workflows/submission-reconciler.yml`
-  — the pipeline workflows.
+  `scripts/update_leaderboard.py` — the pipeline scripts.
+- `.github/workflows/submission.yml`, `.github/workflows/evaluate-attempt.yml`,
+  `.github/workflows/server-archive.yml` — the pipeline workflows.
 - `docs/ci-secrets.md` — the credentials and branch protection this pipeline depends on.

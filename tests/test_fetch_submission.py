@@ -8,7 +8,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 
@@ -50,6 +50,29 @@ def with_publication_fields(
         + intended_date
         + "\n"
     )
+
+
+def server_inputs(**overrides: str) -> dict[str, str]:
+    values = {
+        "archive_locator_required": "true",
+        "archive_sidecar_schema": "3",
+        "archive_state_callback_required": "true",
+        "callback_environment": "staging",
+        "declared_model": "Example Model",
+        "problem_group": "formalization-evaluation",
+        "problem_id": "two_plus_two",
+        "production_metadata_json": '{"input_tokens":123,"web_access":false}',
+        "publication_choice": "scheduled",
+        "source_commit": "a" * 40,
+        "source_repository": "alice/proofs",
+        "source_visibility": "private",
+        "statement_revision": "2",
+        "submission_id": "0198abcd-1111-7000-8000-000000000001",
+        "submitted_by": "alice",
+        "workflow_commit": "b" * 40,
+    }
+    values.update(overrides)
+    return values
 
 
 class ParseIssueBodyTests(unittest.TestCase):
@@ -167,42 +190,6 @@ class ParseIssueBodyTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(fs.FetchError, "valid calendar date"):
             fs.parse_issue_body(body)
-
-    def test_metadata_only_validation_rejects_invalid_date_without_fetch(self) -> None:
-        body = with_publication_fields(
-            SAMPLE_BODY,
-            status="Private, but publication is planned",
-            intended_date="2026-09-31",
-        )
-        event = {"issue": {"body": body}}
-        with patch.object(fs, "resolve_ref") as resolve_ref:
-            with self.assertRaisesRegex(fs.FetchError, "valid calendar date"):
-                fs.validate_issue_metadata(event)
-        resolve_ref.assert_not_called()
-
-    def test_metadata_only_cli_does_not_require_output_directory(self) -> None:
-        body = with_publication_fields(
-            SAMPLE_BODY,
-            status="Private, but publication is planned",
-            intended_date="2026-09-31",
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            event_path = pathlib.Path(tmp) / "event.json"
-            event_path.write_text(
-                json.dumps({"issue": {"body": body}}), encoding="utf-8"
-            )
-            stderr = io.StringIO()
-            with redirect_stderr(stderr):
-                status = fs.main(
-                    [
-                        "--event-path",
-                        str(event_path),
-                        "--validate-issue-metadata-only",
-                    ]
-                )
-        self.assertEqual(status, 1)
-        self.assertIn("valid calendar date", stderr.getvalue())
-
 
 class ParseSourceUrlTests(unittest.TestCase):
     def test_github_repo_root(self) -> None:
@@ -419,7 +406,7 @@ class CloneAtShaTests(unittest.TestCase):
 
 
 class FetchSubmissionTarballHygieneTests(unittest.TestCase):
-    """Regression test for the .git-strip in `fetch_submission`.
+    """Regression test for the .git-strip in `fetch_server_submission`.
 
     `clone_url_for` embeds the App installation token in the `origin`
     remote URL for private-repo submissions, which `git remote add`
@@ -455,13 +442,6 @@ class FetchSubmissionTarballHygieneTests(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             origin, sha = self._make_fixture_repo(tmp_path)
             out_dir = tmp_path / "out"
-            event = {
-                "issue": {
-                    "number": 42,
-                    "user": {"login": "alice"},
-                    "body": SAMPLE_BODY,
-                }
-            }
             with patch(
                 "fetch_submission.clone_url_for", return_value=str(origin)
             ), patch(
@@ -469,8 +449,8 @@ class FetchSubmissionTarballHygieneTests(unittest.TestCase):
             ), patch(
                 "fetch_submission.resolve_repo_visibility", return_value=False
             ):
-                fs.fetch_submission(
-                    event_payload=event,
+                fs.fetch_server_submission(
+                    inputs=server_inputs(source_commit=sha),
                     output_dir=out_dir,
                     app_token="ghs_SENTINEL_TOKEN_DO_NOT_TRUST",
                     skip_clone=False,
@@ -514,140 +494,13 @@ class GuardPathEscapeTests(unittest.TestCase):
                 fs.guard_no_path_escape(inside)
 
 
-class FetchSubmissionEndToEndTests(unittest.TestCase):
-    def test_retry_uses_archived_commit_without_resolving_moving_refs(self) -> None:
-        sha = "a" * 40
-        for url in (
-            "https://github.com/alice/my-proofs/tree/main",
-            "https://gist.github.com/alice/abc123",
-        ):
-            with self.subTest(url=url), tempfile.TemporaryDirectory() as directory:
-                body = SAMPLE_BODY.replace(
-                    "https://github.com/alice/my-proofs/commit/8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f", url,
-                )
-                event = {"issue": {"number": 42, "user": {"login": "alice"}, "body": body}}
-                with patch("fetch_submission.resolve_repo_visibility", return_value=True), patch(
-                    "fetch_submission.subprocess.run", side_effect=AssertionError("ref re-resolved")
-                ):
-                    metadata = fs.fetch_submission(
-                        event_payload=event, output_dir=pathlib.Path(directory),
-                        app_token=None, skip_clone=True, source_commit=sha,
-                    )
-                self.assertEqual(metadata["submission_ref"], sha)
-                self.assertEqual(metadata["source_url"], url)
-
-    def test_dry_run_emits_metadata(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = pathlib.Path(tmp)
-            event = {
-                "issue": {
-                    "number": 42,
-                    "user": {"login": "alice"},
-                    "body": SAMPLE_BODY,
-                }
-            }
-            sha = "8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f"
-            with patch("fetch_submission.resolve_repo_visibility", return_value=True):
-                metadata = fs.fetch_submission(
-                    event_payload=event,
-                    output_dir=tmp_path / "out",
-                    app_token=None,
-                    skip_clone=True,
-                )
-            self.assertEqual(metadata["submission_kind"], "github_repo")
-            self.assertEqual(metadata["submission_repo"], "alice/my-proofs")
-            self.assertEqual(metadata["submission_ref"], sha)
-            self.assertTrue(metadata["submission_public"])
-            self.assertEqual(metadata["model"], "Claude Opus 4.6")
-            self.assertEqual(metadata["submitted_by"], "alice")
-            self.assertEqual(metadata["issue_number"], 42)
-            self.assertNotIn("production_description", metadata)
-            disk_metadata = json.loads(
-                (tmp_path / "out" / "metadata.json").read_text(encoding="utf-8")
-            )
-            self.assertEqual(disk_metadata, metadata)
-
-    def test_dry_run_emits_production_description_when_present(self) -> None:
-        body_with_description = (
-            SAMPLE_BODY.rstrip()
-            + "\n\n### How this solution was produced (optional)\n\n"
-            "Custom orchestrator + Claude Opus 4.7; ~30 min human review.\n"
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = pathlib.Path(tmp)
-            event = {
-                "issue": {
-                    "number": 42,
-                    "user": {"login": "alice"},
-                    "body": body_with_description,
-                }
-            }
-            with patch("fetch_submission.resolve_repo_visibility", return_value=True):
-                metadata = fs.fetch_submission(
-                    event_payload=event,
-                    output_dir=tmp_path / "out",
-                    app_token=None,
-                    skip_clone=True,
-                )
-            self.assertEqual(
-                metadata["production_description"],
-                "Custom orchestrator + Claude Opus 4.7; ~30 min human review.",
-            )
-
-    def test_dry_run_emits_publication_snapshot(self) -> None:
-        body = with_publication_fields(
-            SAMPLE_BODY,
-            status="Public",
-            publication_date="2026-08-05",
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            event = {
-                "issue": {
-                    "number": 42,
-                    "user": {"login": "alice"},
-                    "body": body,
-                }
-            }
-            with patch("fetch_submission.resolve_repo_visibility", return_value=True):
-                metadata = fs.fetch_submission(
-                    event_payload=event,
-                    output_dir=pathlib.Path(tmp),
-                    app_token=None,
-                    skip_clone=True,
-                )
-        self.assertEqual(metadata["solution_publication_status"], "published")
-        self.assertEqual(metadata["solution_publication_date"], "2026-08-05")
-
-
 class ServerDispatchTests(unittest.TestCase):
-    def _inputs(self, **overrides: str) -> dict[str, str]:
-        values = {
-            "archive_locator_required": "true",
-            "archive_sidecar_schema": "3",
-            "archive_state_callback_required": "true",
-            "callback_environment": "staging",
-            "declared_model": "Example Model",
-            "problem_group": "formalization-evaluation",
-            "problem_id": "two_plus_two",
-            "production_metadata_json": '{"input_tokens":123,"web_access":false}',
-            "publication_choice": "scheduled",
-            "source_commit": "a" * 40,
-            "source_repository": "alice/proofs",
-            "source_visibility": "private",
-            "statement_revision": "2",
-            "submission_id": "0198abcd-1111-7000-8000-000000000001",
-            "submitted_by": "alice",
-            "workflow_commit": "b" * 40,
-        }
-        values.update(overrides)
-        return values
-
     def test_server_dispatch_preserves_exact_ref_and_uuid_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as td, patch.object(
             fs, "resolve_repo_visibility", return_value=False
         ):
             metadata = fs.fetch_server_submission(
-                inputs=self._inputs(),
+                inputs=server_inputs(),
                 output_dir=pathlib.Path(td),
                 app_token="installation-token",
                 skip_clone=True,
@@ -666,7 +519,7 @@ class ServerDispatchTests(unittest.TestCase):
             fs, "resolve_repo_visibility", return_value=True
         ):
             metadata = fs.fetch_server_submission(
-                inputs=self._inputs(
+                inputs=server_inputs(
                     problem_group="open-conjectures",
                     source_visibility="public",
                 ),
@@ -683,12 +536,12 @@ class ServerDispatchTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(fs.FetchError, "visibility changed"):
                 fs.fetch_server_submission(
-                    inputs=self._inputs(),
+                    inputs=server_inputs(),
                     output_dir=pathlib.Path(td),
                     app_token="installation-token",
                     skip_clone=True,
                 )
-        bad = self._inputs(production_metadata_json='{"surprise":true}')
+        bad = server_inputs(production_metadata_json='{"surprise":true}')
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaisesRegex(fs.FetchError, "unknown fields"):
                 fs.fetch_server_submission(
@@ -698,93 +551,29 @@ class ServerDispatchTests(unittest.TestCase):
                     skip_clone=True,
                 )
 
-    def test_public_source_with_private_declaration_is_rejected(self) -> None:
-        body = with_publication_fields(
-            SAMPLE_BODY,
-            status="Private, with no current publication plan",
-        )
+    def test_cli_requires_server_dispatch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            event = {
-                "issue": {
-                    "number": 42,
-                    "user": {"login": "alice"},
-                    "body": body,
-                }
-            }
-            with patch("fetch_submission.resolve_repo_visibility", return_value=True):
-                with self.assertRaisesRegex(fs.FetchError, "source is public"):
-                    fs.fetch_submission(
-                        event_payload=event,
-                        output_dir=pathlib.Path(tmp),
-                        app_token=None,
-                        skip_clone=True,
-                    )
+            event_path = pathlib.Path(tmp) / "event.json"
+            event_path.write_text(json.dumps({"inputs": server_inputs()}), encoding="utf-8")
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                fs.main(["--event-path", str(event_path), "--output-dir", tmp, "--dry-run"])
+            self.assertEqual(raised.exception.code, 2)
 
-    def test_dry_run_emits_gist_kind_for_gist_submission(self) -> None:
-        gist_body = SAMPLE_BODY.replace(
-            "https://github.com/alice/my-proofs/commit/8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f",
-            "https://gist.github.com/alice/abc123def456abc123def456abc123de",
-        )
-        event = {
-            "issue": {
-                "number": 42,
-                "user": {"login": "alice"},
-                "body": gist_body,
-            }
-        }
-        sha = "8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f"
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch("fetch_submission.resolve_repo_visibility", return_value=True):
-                with patch("fetch_submission.resolve_ref", return_value=sha):
-                    metadata = fs.fetch_submission(
-                        event_payload=event,
-                        output_dir=pathlib.Path(tmp),
-                        app_token=None,
-                        skip_clone=True,
-                    )
-            self.assertEqual(metadata["submission_kind"], "gist")
-            self.assertEqual(
-                metadata["submission_repo"],
-                "alice/abc123def456abc123def456abc123de",
-            )
-            self.assertEqual(metadata["submission_ref"], sha)
-
-    def test_secret_gist_is_rejected(self) -> None:
-        gist_body = SAMPLE_BODY.replace(
-            "https://github.com/alice/my-proofs/commit/8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f",
-            "https://gist.github.com/alice/abc123def456",
-        )
-        event = {
-            "issue": {
-                "number": 42,
-                "user": {"login": "alice"},
-                "body": gist_body,
-            }
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch("fetch_submission.resolve_repo_visibility", return_value=False):
-                with patch(
-                    "fetch_submission.resolve_ref",
-                    return_value="a" * 40,
-                ):
-                    with self.assertRaisesRegex(fs.FetchError, "Secret"):
-                        fs.fetch_submission(
-                            event_payload=event,
-                            output_dir=pathlib.Path(tmp),
-                            app_token=None,
-                            skip_clone=True,
-                        )
-
-    def test_missing_issue_body_is_fatal(self) -> None:
-        event = {"issue": {"number": 1, "user": {"login": "alice"}, "body": ""}}
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaisesRegex(fs.FetchError, "body is empty"):
-                fs.fetch_submission(
-                    event_payload=event,
-                    output_dir=pathlib.Path(tmp),
-                    app_token=None,
-                    skip_clone=True,
-                )
+    def test_cli_dry_run_decodes_dispatch_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            fs, "resolve_repo_visibility", return_value=False
+        ):
+            event_path = pathlib.Path(tmp) / "event.json"
+            event_path.write_text(json.dumps({"inputs": server_inputs()}), encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                status = fs.main([
+                    "--event-path", str(event_path), "--server-dispatch",
+                    "--output-dir", str(pathlib.Path(tmp) / "out"), "--dry-run",
+                ])
+            self.assertEqual(status, 0)
+            metadata = json.loads((pathlib.Path(tmp) / "out" / "metadata.json").read_text())
+            self.assertEqual(metadata["submission_id"], "0198abcd-1111-7000-8000-000000000001")
+            self.assertNotIn("issue_number", metadata)
 
 
 if __name__ == "__main__":

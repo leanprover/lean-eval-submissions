@@ -55,8 +55,8 @@ Server intake does not infer State advancement from a successful record job.
 After the recorder has pushed, `scripts/build_result_receipt.py` validates the
 canonical schema-version-2 file and emits a source-free receipt naming the
 result ID, repository, environment branch, exact commit, path, and tree
-digest. Staging writes `staging-results`; production and legacy issue intake
-write `main`. Only production and issue writes trigger the public leaderboard.
+digest. Staging writes `staging-results`; production writes `main`. Only production
+writes trigger the public leaderboard.
 
 For the exact per-user file bytes at `path`:
 
@@ -164,8 +164,10 @@ is still pending.
 }
 ```
 
-`intake.kind` is `issue` with a positive `issue_number`, or `server` with a
-canonical lowercase UUIDv7 `submission_id`. `submission.kind` is `github_repo`
+`intake.kind` is `server` with a canonical lowercase UUIDv7 `submission_id`
+for every new record. Records from the retired GitHub Issue lane have
+`intake.kind` `issue` with a positive `issue_number`; they are immutable and
+remain valid. `submission.kind` is `github_repo`
 or `gist`. The structured
 `production_metadata` object preserves submission-time declarations; changes
 after acceptance are events.

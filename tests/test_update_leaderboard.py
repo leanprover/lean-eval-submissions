@@ -16,6 +16,7 @@ import update_leaderboard as ul  # noqa: E402
 
 BENCHMARK_COMMIT = "8e1b9cf5e1d3c2b1a0f9e8d7c6b5a4938271605f"
 SUBMISSION_REF = "deadbeefcafef00dbaadc0de1234567890abcdef"
+SUBMISSION_ID = "0198abcd-1111-7000-8000-000000000042"
 
 
 def default_call(
@@ -28,7 +29,7 @@ def default_call(
     submission_kind: str = "github_repo",
     submission_repo: str = "alice/proofs",
     model: str = "Claude Opus 4.6",
-    issue_number: int = 42,
+    submission_id: str = SUBMISSION_ID,
     benchmark_commit: str = BENCHMARK_COMMIT,
     statement_revisions: dict[str, int] | None = None,
     production_description: str | None = None,
@@ -48,7 +49,7 @@ def default_call(
         submission_ref=SUBMISSION_REF,
         submission_public=submission_public,
         model=model,
-        issue_number=issue_number,
+        submission_id=submission_id,
         statement_revisions=statement_revisions,
         production_description=production_description,
         solution_publication_status=solution_publication_status,
@@ -154,7 +155,6 @@ class UpdateLeaderboardTests(unittest.TestCase):
                 submission_ref="a" * 40,
                 submission_public=False,
                 model="Example Model",
-                issue_number=None,
                 submission_id="0198abcd-1111-7000-8000-000000000001",
                 now="2026-08-20T00:00:00Z",
                 statement_revisions={"two_plus_two": 2},
@@ -192,7 +192,7 @@ class UpdateLeaderboardTests(unittest.TestCase):
                     "public": True,
                 },
             )
-            self.assertEqual(record["intake"], {"kind": "issue", "issue_number": 42})
+            self.assertEqual(record["intake"], {"kind": "server", "submission_id": SUBMISSION_ID})
             self.assertEqual(record["production_metadata"], {})
 
     def test_reads_v1_and_writes_v2_when_adding(self) -> None:
@@ -404,7 +404,7 @@ class UpdateLeaderboardTests(unittest.TestCase):
                         "--submission-ref", SUBMISSION_REF,
                         "--submission-public",
                         "--model", "Claude Opus 4.6",
-                        "--issue-number", "42",
+                        "--submission-id", SUBMISSION_ID,
                         "--now", "2026-04-11T10:45:00Z",
                     ]
                 )

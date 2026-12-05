@@ -24,7 +24,6 @@ class ServerArchiveWorkflowTests(unittest.TestCase):
         caller = self.submission.split("\n  archive_server:", 1)[1].split(
             "\n  archive:", 1
         )[0]
-        self.assertIn("github.event_name == 'workflow_dispatch'", caller)
         self.assertIn("uses: ./.github/workflows/server-archive.yml", caller)
         self.assertIn("id-token: write", caller)
         self.assertIn("callback_environment: ${{ inputs.callback_environment }}", caller)
@@ -81,14 +80,10 @@ class ServerArchiveWorkflowTests(unittest.TestCase):
             self.text,
         )
 
-    def test_issue_lane_cannot_assume_the_kms_role(self) -> None:
-        issue = self.submission.split("\n  archive_issue:", 1)[1].split(
-            "\n  archive_server:", 1
-        )[0]
-        self.assertIn("github.event_name == 'issues'", issue)
-        self.assertNotIn("id-token: write", issue)
-        self.assertNotIn("AWS_WRAP_ROLE_ARN", issue)
-        self.assertNotIn("archive_envelope.py", issue)
+    def test_only_the_server_archive_job_can_assume_the_kms_role(self) -> None:
+        self.assertEqual(self.submission.count("id-token: write"), 1)
+        self.assertNotIn("AWS_WRAP_ROLE_ARN", self.submission)
+        self.assertNotIn("archive_envelope.py", self.submission)
 
 
 if __name__ == "__main__":

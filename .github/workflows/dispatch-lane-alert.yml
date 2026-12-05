@@ -1,10 +1,9 @@
 name: Alert on dispatch-lane evaluation failures
 
-# The Worker's lane dispatches the Submission workflow with workflow_dispatch;
-# the issue lane never posts a completion, so only this lane's failures mean
-# that server submissions are not being evaluated. After every completed
-# server-dispatched run, reconcile the incident issue against the lane's
-# recent history (GitHub's concurrency queue can drop individual events).
+# The Worker's lane dispatches the Submission workflow with workflow_dispatch.
+# After every completed server-dispatched run, reconcile the incident issue
+# against the lane's recent history (GitHub's concurrency queue can drop
+# individual events).
 
 on:
   workflow_run:

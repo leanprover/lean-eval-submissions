@@ -20,7 +20,7 @@ import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "submission.yml"
-ISSUE_FORM = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "submit.yml"
+ISSUE_TEMPLATES = REPO_ROOT / ".github" / "ISSUE_TEMPLATE"
 
 
 class SubmissionWorkflowStructureTests(unittest.TestCase):
@@ -34,22 +34,21 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
             "archive_state_callback_required:", "callback_environment:",
         ):
             self.assertIn(field, self.text)
-        self.assertIn("--server-dispatch", self.text)
-        self.assertIn('--locator-output /tmp/archive-locator.json', self.text)
-        self.assertIn('--completion-output /tmp/archive-completion.json', self.text)
-        self.assertIn("name: submission-archive-locator", self.text)
-        self.assertIn("name: submission-archive-completion", self.text)
+        self.assertIn("--server-dispatch", self.all_text)
+        self.assertIn('--locator-output /tmp/archive-locator.json', self.all_text)
+        self.assertIn('--completion-output /tmp/archive-completion.json', self.all_text)
+        self.assertIn("name: submission-archive-locator", self.all_text)
+        self.assertIn("name: submission-archive-completion", self.all_text)
         self.assertIn("/internal/v1/archive-completed", self.text)
         self.assertIn("LIFECYCLE_CALLBACK_TOKEN: ${{ secrets.LIFECYCLE_CALLBACK_TOKEN }}", self.text)
         self.assertIn('--submission-id "$SUBMISSION_ID"', self.text)
         self.assertIn('--expected-problem-id "$PROBLEM_ID"', self.text)
         self.assertIn('--problem-id "$PROBLEM_ID"', self.text)
         self.assertIn('--statement-revision "$STATEMENT_REVISION"', self.text)
-        self.assertIn("github.event_name == 'workflow_dispatch'", self.text)
-        self.assertIn('EXPECTED_WORKFLOW_COMMIT: ${{ inputs.workflow_commit }}', self.text)
-        self.assertIn('if [ "$GITHUB_SHA" != "$EXPECTED_WORKFLOW_COMMIT" ]; then', self.text)
+        self.assertIn('EXPECTED_WORKFLOW_COMMIT: ${{ inputs.workflow_commit }}', self.attempt)
+        self.assertIn('if [ "$GITHUB_SHA" != "$EXPECTED_WORKFLOW_COMMIT" ]; then', self.attempt)
         self.assertIn(
-            "group: submission-${{ github.event_name == 'workflow_dispatch' && inputs.submission_id || github.event.issue.number }}",
+            "group: submission-${{ inputs.submission_id }}",
             self.text,
         )
         self.assertIn("cancel-in-progress: false", self.text)
@@ -72,7 +71,8 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         cls.text = WORKFLOW.read_text(encoding="utf-8")
         cls.lines = cls.text.splitlines()
         cls.attempt = (REPO_ROOT / ".github/workflows/evaluate-attempt.yml").read_text()
-        cls.all_text = cls.text + "\n" + cls.attempt
+        cls.server = (REPO_ROOT / ".github/workflows/server-archive.yml").read_text()
+        cls.all_text = cls.text + "\n" + cls.attempt + "\n" + cls.server
 
     def test_evaluation_terminal_receipt_is_frozen_on_original_selected_runner(self) -> None:
         run = self.attempt.index("- name: Run evaluate_submission.py")
@@ -86,7 +86,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         receipt_step = self.attempt[freeze:metrics]
         for fragment in ("EVALUATE_RESULT: ${{ job.status == 'success' && 'success' || 'failure' }}",
                          'python3 scripts/build_evaluation_receipt.py',
-                         "if: always() && github.event_name == 'workflow_dispatch'",
+                         "if: always()",
                          '--workflow-run-id "$GITHUB_RUN_ID" --workflow-run-attempt "$GITHUB_RUN_ATTEMPT"',
                          '--source-metadata-sha256 "$SOURCE_METADATA_SHA256"',
                          '--output /tmp/evaluate-out/evaluation-terminal.json'):
@@ -98,7 +98,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotIn('build_evaluation_receipt.py', callback)
 
     def test_terminal_failure_normalization_preserves_aggregate_cancellation_gates(self) -> None:
-        aggregate = self.text.split("\n  evaluate:\n", 1)[1].split("\n  archive_issue:", 1)[0]
+        aggregate = self.text.split("\n  evaluate:\n", 1)[1].split("\n  archive_server:", 1)[0]
         self.assertIn("!cancelled() && needs.archive.result == 'success'", aggregate)
         self.assertIn("needs.evaluate_standard.result != 'skipped'", aggregate)
         self.assertIn('if [ "$ALLOWLIST_REQUIRED" = true ]; then\n            exit 1', aggregate)
@@ -115,10 +115,10 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         # Archive and evaluation deliberately fetch independently. The archive
         # must persist first; evaluation must refetch the frozen identity on
         # its own runner, never receive source through a workflow artifact.
-        # One local metadata-only validation plus the two independent source
-        # fetches. The validation mode performs no source-host request.
-        self.assertEqual(self.all_text.count("python scripts/fetch_submission.py"), 3)
-        self.assertEqual(self.text.count("--validate-issue-metadata-only"), 1)
+        # Exactly two independent source fetches: archive and evaluation.
+        self.assertEqual(self.all_text.count("python scripts/fetch_submission.py"), 2)
+        self.assertNotIn("fetch_submission.py", self.text)
+        self.assertNotIn("--validate-issue-metadata-only", self.all_text)
         self.assertEqual(self.all_text.count("python scripts/evaluate_submission.py"), 1)
         # Job headers are the 2-space-indented keys after the top-level
         # `jobs:` line. Slice from there so `on:`/`concurrency:` sub-keys
@@ -132,11 +132,10 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertEqual(
             job_headers,
             [
-                "  intake:", "  evaluate_standard:", "  escalation:", "  evaluate_large:",
-                "  evaluate:", "  archive_issue:",
-                "  archive_server:", "  archive:",
+                "  evaluate_standard:", "  escalation:", "  evaluate_large:",
+                "  evaluate:", "  archive_server:", "  archive:",
                 "  archive_failure_state:", "  archive_state:",
-                "  evaluation_state:", "  record:", "  result_state:", "  notify:", "  measurement_state:",
+                "  evaluation_state:", "  record:", "  result_state:", "  measurement_state:",
             ],
             "expected exactly the reviewed submission jobs",
         )
@@ -147,21 +146,17 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         )
         self.assertNotIn("name: submission-audit-ciphertext", self.text)
         evaluate = self.attempt.split("\n  evaluate:", 1)[1]
-        archive = self.text.split("\n  archive_issue:", 1)[1].split(
-            "\n  archive_server:", 1
-        )[0]
+        archive = self.server
         standard = self.text.split("\n  evaluate_standard:", 1)[1].split("\n  escalation:", 1)[0]
-        self.assertIn("needs: [intake, archive, archive_state]", standard)
+        self.assertIn("needs: [archive, archive_state]", standard)
         self.assertIn("needs.archive.result == 'success'", standard)
         self.assertIn("needs.archive_state.result == 'success'", standard)
         self.assertIn("python scripts/fetch_submission.py", evaluate)
         self.assertIn("python scripts/evaluate_submission.py", evaluate)
         self.assertIn("EXPECTED_METADATA_SHA256", evaluate)
         self.assertIn("ref: ${{ inputs.benchmark_commit }}", evaluate)
-        self.assertIn("needs: intake", archive)
         self.assertNotIn("needs: evaluate", archive)
         self.assertIn("python scripts/fetch_submission.py", archive)
-        self.assertIn("python scripts/archive_submission.py encrypt", archive)
         self.assertIn("python scripts/archive_submission.py push", archive)
         self.assertNotIn("evaluate_submission.py", archive)
         server = self.text.split("\n  archive_server:", 1)[1].split(
@@ -172,8 +167,8 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         normalized = self.text.split("\n  archive:", 1)[1].split(
             "\n  archive_failure_state:", 1
         )[0]
-        self.assertIn("needs: [intake, archive_issue, archive_server]", normalized)
-        self.assertIn("Require selected archive lane success", normalized)
+        self.assertIn("needs: archive_server", normalized)
+        self.assertIn("Require archive success", normalized)
 
     def test_both_checkouts_disable_persisted_credentials(self) -> None:
         # The submissions checkout and the lean-eval checkout share the
@@ -184,10 +179,10 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
             re.findall(r"uses: actions/checkout@([0-9a-f]{40})", self.all_text)
         )
         self.assertEqual(checkout_shas, {checkout_sha})
-        # 9: intake; escalation; two each in archive and attempt; one trusted
+        # 8: escalation; two each in server archive and attempt; one trusted
         # evaluation callback; and record's two.
         self.assertEqual(
-            self.all_text.count("uses: actions/checkout@"), 9, "expected 9 checkout steps"
+            self.all_text.count("uses: actions/checkout@"), 8, "expected 8 checkout steps"
         )
         # The two evaluate-job checkouts must each set persist-credentials:false.
         self.assertGreaterEqual(
@@ -227,7 +222,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
             ("archive_failure_state", "archive_state:"),
             ("archive_state", "evaluation_state:"),
             ("evaluation_state", "record:"),
-            ("result_state", "# Catches"),
+            ("result_state", "measurement_state:"),
         ):
             section = self.text.split(f"\n  {job}:", 1)[1].split(
                 f"\n  {following_marker}", 1
@@ -292,38 +287,6 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotIn("failed to compile", self.text)
         self.assertIn("large_runner_retry.py", self.text)
 
-    def test_notify_leaves_infrastructure_failures_open(self) -> None:
-        notify = self.text.split("\n  notify:", 1)[1]
-        self.assertNotIn('gh issue close', notify)
-
-    def test_notify_ignores_non_processing_opened_event(self) -> None:
-        # Issue Forms can emit both `opened` and `labeled`. If the label is
-        # already visible to the opened-event run, intake and all processing
-        # jobs intentionally skip; that run must not report an infrastructure
-        # failure while the labeled-event run performs the submission.
-        notify = self.text.split("\n  notify:", 1)[1]
-        self.assertIn("needs: [intake, evaluate, archive, record, escalation]", notify)
-        self.assertIn("github.event.action == 'labeled'", notify)
-        self.assertIn("github.event.label.name == 'submission'", notify)
-        self.assertIn("github.event.action == 'opened'", notify)
-        self.assertIn("needs.intake.outputs.evaluate == 'true'", notify)
-
-    def test_invalid_metadata_is_reported_before_source_fetch(self) -> None:
-        archive = self.text.split("\n  archive_issue:", 1)[1].split(
-            "\n  archive_server:", 1
-        )[0]
-        self.assertLess(
-            archive.index("Validate submitted metadata"),
-            archive.index("Mint lean-eval-bot installation token for archival fetch"),
-        )
-        self.assertIn("--validate-issue-metadata-only", archive)
-        self.assertIn("Comment on invalid submitted metadata", archive)
-        self.assertIn("the submitted metadata is invalid", archive)
-        notify = self.text.split("\n  notify:", 1)[1]
-        self.assertIn(
-            "needs.archive.outputs.submission_metadata_valid != 'false'", notify
-        )
-
     def test_evaluate_job_permissions_stay_minimal(self) -> None:
         # An explicit permissions block sets every unlisted scope, including
         # Actions cache writes, to none. Keep the untrusted-execution job at
@@ -345,27 +308,23 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotRegex(self.text, r"(?m)^  issues:")
         self.assertNotIn("types: [opened, labeled]", self.text)
 
-    def test_api_intake_validates_then_labels_and_evaluates_same_run(self) -> None:
-        intake_block = self.text.split("\n  intake:", 1)[1].split(
-            "\n  evaluate:", 1
-        )[0]
-        self.assertIn("python scripts/validate_submission_intake.py", intake_block)
-        self.assertIn("--add-label submission", intake_block)
-        self.assertIn(
-            "!contains(github.event.issue.labels.*.name, 'submission')",
-            intake_block,
+    def test_no_issue_lane_remains(self) -> None:
+        for text in (self.text, self.attempt):
+            for fragment in (
+                "github.event.issue",
+                "github.event.label",
+                "github.event.action",
+                "event_name == 'issues'",
+                "gh issue",
+                "issues: write",
+                "validate_submission_intake.py",
+                "--issue-number",
+            ):
+                self.assertNotIn(fragment, text)
+        self.assertFalse((REPO_ROOT / ".github/workflows/submission-reconciler.yml").exists())
+        self.assertEqual(
+            sorted(path.name for path in ISSUE_TEMPLATES.iterdir()), ["config.yml"]
         )
-        self.assertLess(
-            intake_block.index("python scripts/validate_submission_intake.py"),
-            intake_block.index("--add-label submission"),
-        )
-        self.assertIn("issues: write", intake_block)
-        evaluate_header = self.text.split("\n  evaluate_standard:", 1)[1].split(
-            "\n  escalation:", 1
-        )[0]
-        self.assertIn("needs: [intake, archive, archive_state]", evaluate_header)
-        self.assertIn("needs.intake.outputs.evaluate == 'true'", evaluate_header)
-        self.assertIn("github.event.label.name == 'submission'", evaluate_header)
 
     def test_git_state_stripped_from_both_checkouts(self) -> None:
         self.assertIn(
@@ -377,7 +336,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
     def test_benchmark_commit_comes_from_lean_eval_head(self) -> None:
         self.assertIn(
             'echo "sha=$(git -C lean-eval rev-parse HEAD)" >> "$GITHUB_OUTPUT"',
-            self.text,
+            self.server,
             "benchmark_commit must be the resolved leanprover/lean-eval@main HEAD",
         )
         self.assertNotRegex(
@@ -387,8 +346,8 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         )
 
     def test_lean_eval_checked_out_at_main(self) -> None:
-        self.assertIn("repository: leanprover/lean-eval", self.text)
-        self.assertIn("path: lean-eval", self.text)
+        self.assertIn("repository: leanprover/lean-eval", self.server)
+        self.assertIn("path: lean-eval", self.server)
 
     def test_probes_run_from_the_lean_eval_checkout(self) -> None:
         self.assertIn(
@@ -436,7 +395,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         # leanprover/lean-eval-audit) must appear in exactly one
         # step-scoped env block, never at job level.
         self.assertEqual(
-            self.text.count("ARCHIVER_TOKEN:"),
+            self.all_text.count("ARCHIVER_TOKEN:"),
             1,
             "the archiver token must be set in exactly one (step-scoped) env block",
         )
@@ -462,7 +421,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertNotIn("submission-audit-ciphertext", evaluation_callback)
         evaluate = self.attempt.split("\n  evaluate:", 1)[1]
         self.assertNotIn("LIFECYCLE_CALLBACK_TOKEN", evaluate)
-        result_callback = self.text.split("\n  result_state:", 1)[1].split("\n  # Catches", 1)[0]
+        result_callback = self.text.split("\n  result_state:", 1)[1].split("\n  measurement_state:", 1)[0]
         self.assertIn("/internal/v1/result-completed", result_callback)
         self.assertIn("name: submission-result-completion", result_callback)
         self.assertIn('"result_identity_conflicted"', result_callback)
@@ -477,7 +436,7 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertIn("scripts/build_result_receipt.py", record)
         self.assertIn("name: submission-result-completion", record)
         self.assertIn(
-            "if: github.event_name == 'issues' || inputs.callback_environment == 'production'",
+            "if: inputs.callback_environment == 'production'",
             record,
         )
 
@@ -492,13 +451,12 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
             "record must depend on evaluation, archive, and server State handoff",
         )
 
-    def test_record_overrides_skipped_intake_without_weakening_gates(self) -> None:
-        # Ordinary Issue Form submissions evaluate from the `labeled` event,
-        # where `intake` is intentionally skipped. GitHub's implicit
-        # `success()` otherwise propagates that skipped ancestor through
-        # `evaluate` and `archive` and silently skips `record`. The explicit
-        # condition must bypass only that implicit guard: both direct jobs
-        # still have to succeed before any leaderboard write can run.
+    def test_record_overrides_skipped_ancestors_without_weakening_gates(self) -> None:
+        # Some ancestors (for example `evaluate_large`) are routinely skipped.
+        # GitHub's implicit `success()` otherwise propagates that skipped
+        # ancestor and silently skips `record`. The explicit condition must
+        # bypass only that implicit guard: the direct jobs still have to
+        # succeed before any leaderboard write can run.
         record_header = self.text.split("\n  record:", 1)[1].split(
             "\n    runs-on:", 1
         )[0]
@@ -508,13 +466,13 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertIn("needs.evaluation_state.result == 'success'", record_header)
 
     def test_archive_uses_archiver_app_scoped_to_audit_repo(self) -> None:
-        self.assertIn("LEAN_EVAL_ARCHIVER_CLIENT_ID", self.text)
-        self.assertIn("LEAN_EVAL_ARCHIVER_PRIVATE_KEY", self.text)
+        self.assertIn("LEAN_EVAL_ARCHIVER_CLIENT_ID", self.server)
+        self.assertIn("LEAN_EVAL_ARCHIVER_PRIVATE_KEY", self.server)
         # The installation token must be scoped to the audit repo only,
         # not to the entire org. `actions/create-github-app-token`
         # honours `repositories:` to narrow the scope.
         self.assertRegex(
-            self.text,
+            self.server,
             r"repositories:\s*lean-eval-audit\b",
             "the archiver token must be scoped to lean-eval-audit only",
         )
@@ -532,10 +490,10 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertEqual(
             pairs,
             [
-                ("LEAN_EVAL_BOT", "LEAN_EVAL_BOT"),
-                ("LEAN_EVAL_ARCHIVER", "LEAN_EVAL_ARCHIVER"),
                 ("LEAN_EVAL_RECORDER", "LEAN_EVAL_RECORDER"),
                 ("LEAN_EVAL_BOT", "LEAN_EVAL_BOT"),
+                ("LEAN_EVAL_BOT", "LEAN_EVAL_BOT"),
+                ("LEAN_EVAL_ARCHIVER", "LEAN_EVAL_ARCHIVER"),
             ],
         )
         self.assertNotRegex(
@@ -543,20 +501,18 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
             re.compile(r"^\s+app-id:", re.MULTILINE),
         )
 
-    def test_archive_lanes_share_problem_specific_size_policy(self) -> None:
-        server = (REPO_ROOT / ".github/workflows/server-archive.yml").read_text()
-        for workflow in (self.text, server):
-            self.assertIn("python scripts/submission_limits.py", workflow)
-            self.assertIn("--source-tar /tmp/archive-fetch/source.tar.gz", workflow)
-            self.assertIn("--metadata /tmp/archive-fetch/metadata.json", workflow)
-        self.assertNotIn("CAP_BYTES=$((100 * 1000 * 1000))", self.text)
+    def test_archive_applies_problem_specific_size_policy(self) -> None:
+        self.assertIn("python scripts/submission_limits.py", self.server)
+        self.assertIn("--source-tar /tmp/archive-fetch/source.tar.gz", self.server)
+        self.assertIn("--metadata /tmp/archive-fetch/metadata.json", self.server)
+        self.assertNotIn("CAP_BYTES=$((100 * 1000 * 1000))", self.all_text)
 
     def test_evaluation_is_gated_on_durable_archive(self) -> None:
         # Encryption and persistence happen inside archive; only a successful
         # archive (plus server State acknowledgement) may unlock evaluation.
         self.assertIn(
             "audit_ciphertext_ready: ${{ steps.audit_status.outputs.ready }}",
-            self.text,
+            self.server,
             "archive must classify encryption failures for callbacks and notification",
         )
         self.assertIn(
@@ -567,28 +523,15 @@ class SubmissionWorkflowStructureTests(unittest.TestCase):
         self.assertIn(
             "needs.archive.outputs.audit_ciphertext_ready",
             self.text,
-            "callbacks and notify must use archive's classified output",
+            "callbacks must use archive's classified output",
         )
         self.assertNotIn("submission-audit-ciphertext", self.text)
 
     def test_pre_evaluation_archive_does_not_claim_an_evaluator_verdict(self) -> None:
-        archive = self.text.split("\n  archive_issue:", 1)[1].split(
-            "\n  archive_server:", 1
-        )[0]
+        archive = self.server
         self.assertNotIn("submission-results", archive)
         self.assertNotIn("--summary", archive)
         self.assertNotIn("--results", archive)
-
-
-class SubmissionIssueFormTests(unittest.TestCase):
-    def test_publication_tradeoff_and_snapshot_fields_are_present(self) -> None:
-        text = ISSUE_FORM.read_text(encoding="utf-8")
-        self.assertIn("LeanEval supports open science", text)
-        self.assertIn("id: solution_publication_status", text)
-        self.assertIn("id: publication_date", text)
-        self.assertIn("id: intended_publication_date", text)
-        self.assertIn("YYYY-MM-DD", text)
-        self.assertIn("There is no required embargo", text)
 
 
 if __name__ == "__main__":

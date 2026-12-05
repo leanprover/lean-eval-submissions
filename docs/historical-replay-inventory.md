@@ -70,7 +70,7 @@ Its 633 public entries remain
 archive migration, performs no replay, qualifies no result or corpus, and
 authorizes no publication.
 
-Issue intake remains open during the server-intake overlap, so the first
+Issue intake stayed open during the server-intake overlap, so the first
 reviewed inventory is a baseline rather than a promise that the Results store
 will stay at 1,301 entries. `reconcile_historical_replay_inventory_delta.py`
 compares a later full inventory with that exact baseline. It rejects deletion
