@@ -141,6 +141,7 @@ CONVERGENCE_RETRY_EXIT = 75
 # longer exists, so none of them can serve a callback.
 EVALUATION_V2_CALLBACK_DIGESTS = frozenset({
     "3d90e1264a5c0f4071a0414f3d32c99c3ce7e773b1eda7d60a762859dc898e7d",
+    "adfdf095e29028fa24e04c93cbf666308a1766d52f7448814dcb534c34fb804c",
 })
 STATE_CONTRACT_ROOT_KINDS = {
     "README.md": ("100644", "blob"),

@@ -1483,6 +1483,50 @@ async function promotionCanary(
   }, complete ? 200 : 202);
 }
 
+// The Worker dispatches the workflow before it records that dispatch in State.
+// If that second write is lost, the view stays pending/failed and its outbox
+// is only revisited when the scheduler reaches its shard (up to 256 minutes).
+// An authenticated lifecycle callback for this submission proves the workflow
+// was dispatched, so record that fact (CAS on attempts) instead of refusing the
+// callback and stranding the run's evaluation. Removing the outbox also stops
+// a redundant scheduled re-dispatch.
+async function confirmDispatchFromLifecycleCallback(
+  dependencies: ApiDependencies,
+  ledger: StateAccess,
+  recorded: SubmissionView,
+): Promise<SubmissionView> {
+  let view = recorded;
+  for (let attempt = 0; view.dispatch.status !== "succeeded"; attempt += 1) {
+    const nowMilliseconds = dependencies.now?.() ?? Date.now();
+    const confirmed: SubmissionView = {
+      ...view,
+      dispatch: {
+        ...view.dispatch,
+        status: "succeeded",
+        attempts: Math.max(view.dispatch.attempts, 1),
+        updated_at: canonicalMilliseconds(Math.max(nowMilliseconds, Date.parse(view.dispatch.updated_at))),
+        last_error_code: null,
+      },
+    };
+    try {
+      const outcome = await ledger.updateDispatch(confirmed, view.dispatch.attempts, null);
+      console.log(JSON.stringify({
+        event: "submission_dispatch_confirmed_by_callback",
+        previous_dispatch_status: view.dispatch.status,
+        previous_dispatch_attempts: view.dispatch.attempts,
+      }));
+      return outcome.view;
+    } catch (error) {
+      // A concurrent scheduled reconciliation can advance the attempt count.
+      if (!(error instanceof StateEventConflictError) || attempt >= 2) throw error;
+      const current = await ledger.readSubmission(view.submission_id);
+      if (current === null) throw error;
+      view = current;
+    }
+  }
+  return view;
+}
+
 async function archiveCompleted(
   request: Request,
   env: RuntimeEnv,
@@ -1502,14 +1546,12 @@ async function archiveCompleted(
     throw new ApiDecodeError("archive completion named an unapproved repository");
   }
   const ledger = state(env, dependencies);
-  const view = await ledger.readSubmission(completion.locator.submission_id);
-  if (view === null) return json({ error: "submission_not_found" }, 409);
-  if (view.dispatch.status !== "succeeded") {
-    return json({ error: "submission_not_dispatched" }, 409);
-  }
-  if (Date.parse(completion.occurred_at) <= Date.parse(view.accepted_at)) {
+  const recorded = await ledger.readSubmission(completion.locator.submission_id);
+  if (recorded === null) return json({ error: "submission_not_found" }, 409);
+  if (Date.parse(completion.occurred_at) <= Date.parse(recorded.accepted_at)) {
     throw new ApiDecodeError("archive completion must follow submission acceptance");
   }
+  const view = await confirmDispatchFromLifecycleCallback(dependencies, ledger, recorded);
   const eventId = await lifecycleEventId(
     "archive.completed",
     view.submission_id,
@@ -1530,6 +1572,11 @@ async function archiveCompleted(
       submission_id: view.submission_id,
       event_id: eventId,
     });
+  }
+  // State permits one archive completion, after only a retryable failure.
+  // A different completion for an archived submission must not append.
+  if (view.archive.status === "completed" || (view.archive.status === "failed" && !view.archive.retryable)) {
+    throw new StateEventConflictError(`archive completion ${eventId}`);
   }
   const expectedLifecycleEventId = latestLifecycleEventId(view);
   const event: ArchiveCompletedEvent = {
@@ -1587,9 +1634,12 @@ async function archiveFailed(
   }
   const failure = decodeArchiveFailure(await readJson(request));
   const ledger = state(env, dependencies);
-  const view = await ledger.readSubmission(failure.submission_id);
-  if (view === null) return json({ error: "submission_not_found" }, 409);
-  if (view.dispatch.status !== "succeeded") return json({ error: "submission_not_dispatched" }, 409);
+  const recorded = await ledger.readSubmission(failure.submission_id);
+  if (recorded === null) return json({ error: "submission_not_found" }, 409);
+  if (recorded.archive.status === "completed" || recorded.evaluation.status !== "pending") {
+    return json({ error: "submission_lifecycle_already_advanced" }, 409);
+  }
+  const view = await confirmDispatchFromLifecycleCallback(dependencies, ledger, recorded);
   if (view.archive.status === "completed" || view.evaluation.status !== "pending") {
     return json({ error: "submission_lifecycle_already_advanced" }, 409);
   }
