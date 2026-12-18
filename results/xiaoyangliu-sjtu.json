@@ -1620,6 +1620,27 @@
         "ref": "3e942314588829fb274adc46b5dde36bb61877cb",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-18T10:38:42Z",
+      "benchmark_commit": "a90fe254b304fa63ebf7987f306e5df6311195bf",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28863-16c9-7739-a4dc-0dc3799adad2"
+      },
+      "problem_id": "conway_knot_topologically_slice",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_0ea33b3c94c60d606c564a10e61714e1b7b49585e06feb0fecece42bd94b5ef9",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "3e942314588829fb274adc46b5dde36bb61877cb",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
