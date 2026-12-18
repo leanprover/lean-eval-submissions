@@ -123,9 +123,9 @@ export function decodeIntakeOwner(value: unknown): IntakeOwner {
   return data as IntakeOwner;
 }
 
-// Browser grants and agent challenges expire within 15 minutes of allocating
-// their submission UUIDv7, so acceptance never trails allocation by more than
-// that. One hour also absorbs clock skew between the allocating requests.
+// Browser grants (900 s) and agent challenges (600 s) stamp their submission
+// UUIDv7 no later than issuance, and every signed token's lifetime is capped
+// at one hour, so acceptance trails allocation by at most one hour.
 export const SUBMISSION_ALLOCATION_MARGIN_MS = 60 * 60 * 1000;
 
 /**
@@ -133,8 +133,9 @@ export const SUBMISSION_ALLOCATION_MARGIN_MS = 60 * 60 * 1000;
  *
  * A submission whose UUIDv7 was allocated longer ago than the activity window
  * plus the allocation margin was accepted too long ago to be active, so its
- * view need not be read. This keeps acceptance bounded for an owner index that
- * was never pruned (the staging promotion canary appends without pruning).
+ * view need not be read. Stale entries are dropped from the rewritten index
+ * without being checked. This keeps acceptance bounded for an owner index that
+ * was never pruned, such as one backfilled by the State identity-index migration.
  */
 export function possiblyActiveSubmissionIds(
   submissionIds: readonly string[],
