@@ -132,6 +132,25 @@
         "ref": "71ee2800740901dc7530addbb9c48de801d53dde",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-18T02:41:39Z",
+      "benchmark_commit": "e2a48ce691bbd492df2d448bab99ea9b63774443",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2120a-32e1-78e5-b3b1-3a52d9282ed5"
+      },
+      "problem_id": "annals_fractional_expectation_thresholds",
+      "production_metadata": {},
+      "result_id": "r2_d64169130da3f703a6f37e2d0b508256cc5b8a8c6db0c78a0bff24d73fc829ab",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "6cac4a144bd44dc3b9e9413a6210366265138729",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
