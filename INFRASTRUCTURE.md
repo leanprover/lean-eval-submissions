@@ -220,8 +220,10 @@ reach another GitHub API origin. For the intake toolchain check, the Source Read
 authority may also read two things at the proven commit. The first is that
 commit's recursive tree: the broker reads the commit itself, requires the
 returned tree to be its root tree, and refuses (413) a tree response over
-2 MiB. The second is files named `lean-toolchain` or `lakefile.toml`, by path
-with `ref` equal to the commit, at most 64 KiB each. Encoded separators and dot
+2 MiB. The second is files named `lean-toolchain` or `lakefile.toml`, requested by
+path with `ref` equal to the commit: the broker walks that commit's trees
+itself, serves only a regular blob at that exact path (never a symlink target),
+checks the bytes against the blob ID, and caps each at 64 KiB. Encoded separators and dot
 segments are refused, and the legacy authority has neither read.
 The broker pins all three reviewed identities: Source Reader App ID `4666604`,
 legacy workflow-reader client ID `Iv23liLATwL7VxAK37uX`, and Dispatcher App ID

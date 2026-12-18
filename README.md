@@ -55,8 +55,9 @@ would certainly reject. When it cannot decide exactly (for example, the
 source has a `.gitattributes` file, or a `lakefile.toml` uses TOML beyond the
 subset it reads) or cannot read GitHub within 15 seconds, it admits the
 submission and leaves the decision to evaluation. Each attempt spends one
-token of the submitting GitHub login's 30-per-minute attempt budget, and a
-refusal spends five.
+token of the submitting GitHub login's attempt budget (30 per minute, counted
+approximately and separately in each Cloudflare location), and a refusal
+spends five.
 
 The Worker variable `SOURCE_TOOLCHAIN_CHECK_MODE` is this check's kill switch.
 `enforce` (the deployed value) refuses as above. `log_only` admits the

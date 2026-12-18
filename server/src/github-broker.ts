@@ -608,15 +608,6 @@ async function validateSourceResponse(response: Response, request: BrokerRequest
     if (data.sha !== expected) throw new BrokerError(409, "source commit identity changed");
     return;
   }
-  if (suffix.startsWith("/contents/")) {
-    const expectedPath = suffix.slice("/contents/".length).split("/").map(decodeURIComponent).join("/");
-    if (data.type !== "file" || data.path !== expectedPath || data.encoding !== "base64" ||
-      typeof data.content !== "string" || data.content.length > 128 * 1024 ||
-      typeof data.size !== "number" || !Number.isSafeInteger(data.size) || data.size < 0 || data.size > 64 * 1024) {
-      throw new BrokerError(502, "GitHub source file response fields were invalid");
-    }
-    return;
-  }
   const target = object(data.object, "GitHub tag target");
   if (suffix.startsWith("/git/ref/tags/")) {
     if (target.type === "commit" && target.sha !== expected) throw new BrokerError(409, "source tag moved");
@@ -757,6 +748,116 @@ async function boundedBytes(response: Response, maxBytes: number): Promise<Uint8
   return bytes;
 }
 
+async function readJsonObject(response: Response, label: string, maxBytes = MAX_SOURCE_TREE_BYTES): Promise<Record<string, unknown>> {
+  const bytes = await boundedBytes(response, maxBytes);
+  try {
+    return object(JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes)) as unknown, label);
+  } catch (error) {
+    if (error instanceof BrokerError) throw error;
+    throw new BrokerError(502, `${label} was not valid JSON`);
+  }
+}
+
+// The root tree of the proven commit, or GitHub's error response.
+async function commitRootTree(
+  request: BrokerRequest,
+  repository: string,
+  headers: Headers,
+  fetcher: typeof fetch,
+): Promise<string | Response> {
+  const expected = request.expected_commit;
+  if (expected === null) throw new BrokerError(500, "source object request lacked its commit proof");
+  const response = await fetcher(`${GITHUB_API}/repos/${repository}/git/commits/${expected}`, {
+    method: "GET", headers, redirect: "manual", signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) return safeResponse(response);
+  const commit = await readJsonObject(response, "GitHub source commit response");
+  const root = object(commit.tree, "GitHub source commit tree");
+  if (commit.sha !== expected) throw new BrokerError(409, "source commit identity changed");
+  if (typeof root.sha !== "string" || !COMMIT.test(root.sha)) {
+    throw new BrokerError(502, "GitHub source commit tree was invalid");
+  }
+  return root.sha;
+}
+
+async function gitBlobOid(bytes: Uint8Array): Promise<string> {
+  const header = new TextEncoder().encode(`blob ${String(bytes.byteLength)}\0`);
+  const material = new Uint8Array(header.byteLength + bytes.byteLength);
+  material.set(header);
+  material.set(bytes, header.byteLength);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", material));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const MAX_SOURCE_FILE_DEPTH = 16;
+const MAX_SOURCE_FILE_BYTES = 64 * 1024;
+
+// A file is read only as the regular blob that the proven commit's trees name
+// at that path. The broker walks the trees itself, so a symlink, submodule, or
+// directory with an allowlisted name can never expose another object, and the
+// returned bytes are checked against the blob ID.
+async function proxySourceFile(
+  request: BrokerRequest,
+  url: URL,
+  repository: string,
+  headers: Headers,
+  fetcher: typeof fetch,
+): Promise<Response> {
+  const path = repositoryFromPath(url.pathname).suffix.slice("/contents/".length)
+    .split("/").map(decodeURIComponent);
+  if (path.length > MAX_SOURCE_FILE_DEPTH) throw new BrokerError(403, "source file path is too deep");
+  let tree = await commitRootTree(request, repository, headers, fetcher);
+  if (tree instanceof Response) return tree;
+  const init = { method: "GET", headers, redirect: "manual" } as const;
+  let blob: Record<string, unknown> | undefined;
+  for (const [index, name] of path.entries()) {
+    const response = await fetcher(`${GITHUB_API}/repos/${repository}/git/trees/${tree}`, {
+      ...init, signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return safeResponse(response);
+    const data = await readJsonObject(response, "GitHub source tree response");
+    if (data.sha !== tree || !Array.isArray(data.tree)) {
+      throw new BrokerError(502, "GitHub source tree response fields were invalid");
+    }
+    const entry = (data.tree as unknown[]).map((item) => object(item, "GitHub source tree entry"))
+      .find((item) => item.path === name);
+    const last = index === path.length - 1;
+    if (
+      entry === undefined || typeof entry.sha !== "string" || !COMMIT.test(entry.sha) ||
+      (last
+        ? entry.type !== "blob" || (entry.mode !== "100644" && entry.mode !== "100755")
+        : entry.type !== "tree")
+    ) {
+      throw new BrokerError(404, "source path is not a regular file at the proven commit");
+    }
+    if (last) blob = entry;
+    else tree = entry.sha;
+  }
+  if (blob === undefined || typeof blob.sha !== "string") throw new BrokerError(500, "source file walk was empty");
+  const response = await fetcher(`${GITHUB_API}/repos/${repository}/git/blobs/${blob.sha}`, {
+    ...init, signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) return safeResponse(response);
+  const data = await readJsonObject(response, "GitHub source blob response", 2 * MAX_SOURCE_FILE_BYTES);
+  if (data.sha !== blob.sha || data.encoding !== "base64" || typeof data.content !== "string" ||
+    typeof data.size !== "number" || !Number.isSafeInteger(data.size) || data.size < 0 ||
+    data.size > MAX_SOURCE_FILE_BYTES) {
+    throw new BrokerError(502, "GitHub source blob response fields were invalid");
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(data.content.replaceAll(/\s/g, "")), (character) => character.charCodeAt(0));
+  } catch {
+    throw new BrokerError(502, "GitHub source blob was not valid base64");
+  }
+  if (bytes.byteLength !== data.size || await gitBlobOid(bytes) !== blob.sha) {
+    throw new BrokerError(502, "GitHub source blob identity was invalid");
+  }
+  return Response.json({
+    type: "file", path: path.join("/"), sha: blob.sha, size: data.size, encoding: "base64", content: data.content,
+  }, { headers: safeHeaders(response) });
+}
+
 // The tree is read only as the tree of the proven commit: the broker reads
 // that commit first and requires the returned tree to be its root tree.
 async function proxySourceTree(
@@ -766,23 +867,9 @@ async function proxySourceTree(
   headers: Headers,
   fetcher: typeof fetch,
 ): Promise<Response> {
-  const expected = request.expected_commit;
-  if (expected === null) throw new BrokerError(500, "source tree request lacked its commit proof");
   const init = { method: "GET", headers, redirect: "manual", signal: AbortSignal.timeout(5000) } as const;
-  const commitResponse = await fetcher(`${GITHUB_API}/repos/${repository}/git/commits/${expected}`, init);
-  if (!commitResponse.ok) return safeResponse(commitResponse);
-  let commit: Record<string, unknown>;
-  try {
-    commit = object(await commitResponse.json<unknown>(), "GitHub source commit");
-  } catch (error) {
-    if (error instanceof BrokerError) throw error;
-    throw new BrokerError(502, "GitHub source commit response was not valid JSON");
-  }
-  const root = object(commit.tree, "GitHub source commit tree");
-  if (commit.sha !== expected) throw new BrokerError(409, "source commit identity changed");
-  if (typeof root.sha !== "string" || !COMMIT.test(root.sha)) {
-    throw new BrokerError(502, "GitHub source commit tree was invalid");
-  }
+  const root = await commitRootTree(request, repository, headers, fetcher);
+  if (root instanceof Response) return root;
   const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(10_000) });
   if (!response.ok) return safeResponse(response);
   const bytes = await boundedBytes(response, MAX_SOURCE_TREE_BYTES);
@@ -795,7 +882,7 @@ async function proxySourceTree(
     throw new BrokerError(502, "GitHub source tree response was not valid JSON");
   }
   // Entries are left to the Worker, which skips its check on any it cannot read.
-  if (data.sha !== root.sha) throw new BrokerError(409, "source tree is not the commit's root tree");
+  if (data.sha !== root) throw new BrokerError(409, "source tree is not the commit's root tree");
   if (!Array.isArray(data.tree) || typeof data.truncated !== "boolean") {
     throw new BrokerError(502, "GitHub source tree response fields were invalid");
   }
@@ -830,6 +917,9 @@ async function proxy(
   if (brokerRequest.body !== null) headers.set("content-type", "application/json");
   if (brokerRequest.authority === "source" && repositoryFromPath(url.pathname).suffix.startsWith("/git/trees/")) {
     return proxySourceTree(brokerRequest, url, repository, headers, fetcher);
+  }
+  if (brokerRequest.authority === "source" && repositoryFromPath(url.pathname).suffix.startsWith("/contents/")) {
+    return proxySourceFile(brokerRequest, url, repository, headers, fetcher);
   }
   const response = await fetcher(url, {
     method: brokerRequest.method,
