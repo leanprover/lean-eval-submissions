@@ -213,7 +213,8 @@ refresh the corresponding proof and requalify before an owner write.
 
 ## Operational invariants
 
-- Production intake, replay, and publication remain independently disabled.
+- Production replay and publication remain independently disabled; production
+  intake is configured separately.
 - The tracked launch candidate sets both production amendment flags true with
   exactly `kim-em` / GitHub user `477956`. Staging stays false with an empty
   list, and the compatible rollback target remains all-false.
