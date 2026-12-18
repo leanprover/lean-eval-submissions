@@ -3,7 +3,8 @@
 # This runs the shared request vectors through the selector on lean-eval main,
 # so a selector change that the mirror does not follow fails here. If it
 # fails, set SOURCE_TOOLCHAIN_CHECK_MODE to log_only until the mirror and its
-# vectors are updated (see README.md).
+# vectors are updated (see README.md). toolchain-selector-drift-alert.yml
+# keeps a monitor issue open while scheduled runs on main fail.
 name: Toolchain selector drift
 
 on:

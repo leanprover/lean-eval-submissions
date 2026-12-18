@@ -162,6 +162,12 @@ means it could not read the exact commit. A `422` remains visible as
   `lean-eval-proof.txt` gist owned by that identity to contain the exact signed
   challenge and the prescribed tag to resolve directly to the submitted
   commit (annotated tags are dereferenced once).
+- Both submission routes charge the verified GitHub login's attempt budget
+  before any GitHub read: 30 units per minute, one per attempt and five in
+  total for a refusal, answered with `429 rate_limited` when exhausted. The
+  budget is keyed by login, so it is shared across all of that login's
+  browser sessions, signed challenges and credentials, and it is counted
+  approximately and separately in each Cloudflare location.
 - For both browser and headless intake, choosing `publication_choice=scheduled`
   confirms that the submitter is authorized to license the submitted source
   under the Apache License 2.0. Accepted source is released under that license
