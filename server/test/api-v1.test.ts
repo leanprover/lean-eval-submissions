@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import terminalVector from "../../tests/fixtures/evaluation-terminal-v2-vector.json";
 
 import {
@@ -32,6 +32,7 @@ import { stateAppEnv, stateAppTokenReplies } from "./state-app";
 import {
   buildDispatchRequest,
   buildPromotionCanaryDispatchRequest,
+  clearBenchmarkFileCache,
   GitHubProvider,
 } from "../src/github-provider";
 import {
@@ -2081,10 +2082,22 @@ describe("agent intake in workerd", () => {
       return intakeBenchmarkFetch(input, init);
     });
 
-    async function submit(pin: string, treeStatus = 200) {
+    beforeEach(() => {
+      clearBenchmarkFileCache();
+    });
+
+    async function submit(
+      pin: string,
+      treeStatus = 200,
+      options: Readonly<{
+        env?: RuntimeEnv;
+        github?: (github: GitHubProvider) => GitHubProvider;
+        rateLimit?: (key: string) => Promise<{ success: boolean }>;
+      }> = {},
+    ) {
       const state = new MemoryState();
       let currentChallenge = "";
-      const blobs = new Map<string, string>();
+      const files = new Map<string, { sha: string; text: string }>();
       const tree: Record<string, unknown>[] = [];
       for (const [path, text] of Object.entries({
         "lean-toolchain": pin,
@@ -2092,7 +2105,7 @@ describe("agent intake in workerd", () => {
         "TwoPlusTwo/Submission.lean": "theorem two_plus_two : 2 + 2 = 4 := by\n  rfl\n",
       })) {
         const sha = await blobOid(encoder.encode(text));
-        blobs.set(sha, text);
+        files.set(path, { sha, text });
         tree.push({ path, mode: "100644", type: "blob", sha, size: encoder.encode(text).byteLength });
       }
       const upstream = vi.fn<typeof fetch>((input) => {
@@ -2113,11 +2126,12 @@ describe("agent intake in workerd", () => {
             ? Response.json({ sha: "c".repeat(40), tree, truncated: false })
             : Response.json({ error: "broker_unavailable" }, { status: treeStatus }));
         }
-        const blob = /\/git\/blobs\/([0-9a-f]{40})$/.exec(url)?.[1];
-        const text = blob === undefined ? undefined : blobs.get(blob);
-        if (text !== undefined) {
+        const path = /\/repos\/alice\/proofs\/contents\/([^?]+)\?ref=/.exec(url)?.[1];
+        const file = path === undefined ? undefined : files.get(path);
+        if (path !== undefined && file !== undefined) {
           return Promise.resolve(Response.json({
-            sha: blob, encoding: "base64", content: btoa(text), size: encoder.encode(text).byteLength,
+            type: "file", path, sha: file.sha, encoding: "base64", content: btoa(file.text),
+            size: encoder.encode(file.text).byteLength,
           }));
         }
         if (url.endsWith("/repos/alice/proofs")) {
@@ -2125,9 +2139,10 @@ describe("agent intake in workerd", () => {
         }
         return Promise.reject(new Error(`unexpected provider request: ${url}`));
       });
-      const github = new GitHubProvider(
+      const real = new GitHubProvider(
         upstream, undefined, upstream, undefined, undefined, undefined, benchmark, upstream,
       );
+      const github = options.github?.(real) ?? real;
       const dispatch = vi.fn<(request: Request) => Promise<void>>(() => Promise.resolve());
       currentChallenge = await signToken(SECRET, makeAgentChallenge({
         login: "alice",
@@ -2137,9 +2152,15 @@ describe("agent intake in workerd", () => {
       }, Math.floor(NOW_MS / 1000)));
       const response = await handleRequest(
         jsonRequest("/api/v1/agent/submissions", { challenge: currentChallenge, submission: INTAKE_SUBMISSION }),
-        ENV,
+        options.env ?? ENV,
         LIFECYCLE,
-        { now: () => NOW_MS, provider: github, state, dispatch },
+        {
+          now: () => NOW_MS,
+          provider: github,
+          state,
+          dispatch,
+          ...(options.rateLimit === undefined ? {} : { rateLimit: options.rateLimit }),
+        },
       );
       return { response, state, dispatch };
     }
@@ -2169,6 +2190,68 @@ describe("agent intake in workerd", () => {
       expect(response.status).toBe(202);
       expect(state.events).toHaveLength(4);
       expect(dispatch).toHaveBeenCalledOnce();
+    });
+
+    it("charges a refusal against the submitting login's attempt budget", async () => {
+      const keys: string[] = [];
+      const rateLimit = (key: string) => {
+        keys.push(key);
+        return Promise.resolve({ success: true });
+      };
+      const { response } = await submit("leanprover/lean4:v4.35.0\n", 200, { rateLimit });
+      expect(response.status).toBe(422);
+      expect(keys.filter((key) => key === "submission-attempt:alice")).toHaveLength(5);
+      const accepted: string[] = [];
+      await submit("leanprover/lean4:v4.36.0\n", 200, {
+        rateLimit: (key) => {
+          accepted.push(key);
+          return Promise.resolve({ success: true });
+        },
+      });
+      expect(accepted.filter((key) => key === "submission-attempt:alice")).toHaveLength(1);
+    });
+
+    it("refuses an exhausted login before reading GitHub", async () => {
+      const { response, state } = await submit("leanprover/lean4:v4.37.0\n", 200, {
+        rateLimit: (key) => Promise.resolve({ success: !key.startsWith("submission-attempt:") }),
+      });
+      expect(response.status).toBe(429);
+      expect(state.events).toHaveLength(0);
+    });
+
+    it("only logs a refusal when the kill switch selects log_only", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const { response, state } = await submit("leanprover/lean4:v4.35.0\n", 200, {
+          env: { ...ENV, SOURCE_TOOLCHAIN_CHECK_MODE: "log_only" },
+        });
+        expect(response.status).toBe(202);
+        expect(state.events).toHaveLength(4);
+        expect(warn).toHaveBeenCalledWith(JSON.stringify({
+          event: "source_toolchain_check_would_refuse",
+          requested_toolchain: "leanprover/lean4:v4.35.0",
+          supported_toolchains: ["leanprover/lean4:v4.36.0", "leanprover/lean4:v4.37.0"],
+        }));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("admits the submission when the check throws an unexpected error", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const { response, state } = await submit("leanprover/lean4:v4.35.0\n", 200, {
+          github: (real) => {
+            vi.spyOn(real, "verifySourceToolchain").mockRejectedValue(new TypeError("unexpected"));
+            return real;
+          },
+        });
+        expect(response.status).toBe(202);
+        expect(state.events).toHaveLength(4);
+        expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: "source_toolchain_check_skipped", reason: "check_failed" }));
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it("leaves the decision to evaluation when the source tree cannot be read", async () => {

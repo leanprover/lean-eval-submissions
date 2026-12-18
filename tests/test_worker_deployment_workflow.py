@@ -1271,7 +1271,7 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         )
         self.assertIn('const DISPATCH_APP_ID = "4666633"', WORKER_BROKER)
         self.assertIn(
-            'request.authority === "legacy_source" && (tagRef || annotatedTag || tree || blob)',
+            'request.authority === "legacy_source" && (tagRef || annotatedTag || tree || file)',
             WORKER_BROKER,
         )
 

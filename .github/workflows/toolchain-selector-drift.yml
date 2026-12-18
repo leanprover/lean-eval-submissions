@@ -1,0 +1,54 @@
+# Intake refuses unsupported toolchain requests with a mirror of the
+# benchmark's select_submission_toolchain.py (server/src/toolchain-request.ts).
+# This runs the shared request vectors through the selector on lean-eval main,
+# so a selector change that the mirror does not follow fails here. If it
+# fails, set SOURCE_TOOLCHAIN_CHECK_MODE to log_only until the mirror and its
+# vectors are updated (see README.md).
+name: Toolchain selector drift
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - server/src/toolchain-request.ts
+      - server/src/toml-subset.ts
+      - server/test/fixtures/toolchain-request-vectors-v1.json
+      - server/test/fixtures/toml-subset-vectors-v1.json
+      - tests/test_toolchain_request_vectors.py
+      - .github/workflows/toolchain-selector-drift.yml
+
+permissions:
+  contents: read
+
+jobs:
+  selector:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout pinned to 3d3c42e5 (= refs/tags/v7.0.1 as of 2026-07-30).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # actions/checkout pinned to 3d3c42e5 (= refs/tags/v7.0.1 as of 2026-07-30).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: leanprover/lean-eval
+          ref: main
+          path: lean-eval
+          persist-credentials: false
+
+      # actions/setup-python pinned to 5fda3b95 (= refs/tags/v7.0.0 as of 2026-07-30).
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11.18'
+
+      - name: Run the request vectors through the selector on lean-eval main
+        env:
+          LEAN_EVAL_ROOT: ${{ github.workspace }}/lean-eval
+          LEAN_EVAL_SELECTOR_REQUIRED: 'true'
+        run: python -m unittest -v tests.test_toolchain_request_vectors

@@ -53,8 +53,20 @@ benchmark files at the commit that resolved the problem and the same source
 files at the submitted commit. It refuses only requests the selection below
 would certainly reject. When it cannot decide exactly (for example, the
 source has a `.gitattributes` file, or a `lakefile.toml` uses TOML beyond the
-subset it reads) or cannot read GitHub, it admits the submission and leaves
-the decision to evaluation.
+subset it reads) or cannot read GitHub within 15 seconds, it admits the
+submission and leaves the decision to evaluation. Each attempt spends one
+token of the submitting GitHub login's 30-per-minute attempt budget, and a
+refusal spends five.
+
+The Worker variable `SOURCE_TOOLCHAIN_CHECK_MODE` is this check's kill switch.
+`enforce` (the deployed value) refuses as above. `log_only` admits the
+submission and only logs `source_toolchain_check_would_refuse` with the
+requested and supported toolchains; any other value behaves as `log_only` and
+also logs `source_toolchain_check_mode_invalid`. Change it in `wrangler.jsonc`
+for the environment and deploy through the normal workflow. The scheduled
+`Toolchain selector drift` workflow runs the shared request vectors against
+the selector on lean-eval `main`; a failure there means intake and evaluation
+may disagree, and `log_only` is the safe setting until the mirror is updated.
 
 The archive lane freezes this selection against its exact benchmark checkout.
 Evaluation verifies the source metadata, repeats the selection, installs the

@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import tomlVectors from "./fixtures/toml-subset-vectors-v1.json";
 import vectors from "./fixtures/toolchain-request-vectors-v1.json";
-import { GitHubProvider, type IntakeProblem } from "../src/github-provider";
+import { clearBenchmarkFileCache, GitHubProvider, type IntakeProblem } from "../src/github-provider";
 import {
   decodeToolchainRegistry,
   MAX_SOURCE_BLOB_READS,
@@ -83,13 +83,11 @@ function benchmarkFetch(benchmark: Benchmark): ReturnType<typeof vi.fn<typeof fe
 }
 
 async function sourceFetch(files: Files, options: Readonly<{ truncated?: boolean }> = {}) {
-  const blobs = new Map<string, Uint8Array>();
   const tree: Record<string, unknown>[] = [];
   const directories = new Set<string>();
   for (const [path, entry] of Object.entries(files)) {
     const bytes = encoder.encode(entry.content);
     const sha = await blobOid(bytes);
-    blobs.set(sha, bytes);
     tree.push({ path, mode: entry.mode, type: "blob", sha, size: bytes.byteLength });
     const parts = path.split("/");
     for (let index = 1; index < parts.length; index += 1) directories.add(parts.slice(0, index).join("/"));
@@ -104,11 +102,20 @@ async function sourceFetch(files: Files, options: Readonly<{ truncated?: boolean
       expect(expected).toBe(SOURCE_COMMIT);
       return Promise.resolve(Response.json({ sha: "c".repeat(40), tree, truncated: options.truncated ?? false }));
     }
-    const sha = /^\/repos\/alice\/proofs\/git\/blobs\/([0-9a-f]{40})$/.exec(target.pathname)?.[1];
-    const bytes = sha === undefined ? undefined : blobs.get(sha);
-    if (sha === undefined || bytes === undefined) return Promise.reject(new Error(`unexpected source request: ${target.href}`));
-    expect(expected).toBe(sha);
-    return Promise.resolve(Response.json({ sha, encoding: "base64", content: base64(bytes), size: bytes.byteLength }));
+    const prefix = `/repos/${REPOSITORY}/contents/`;
+    const path = target.pathname.startsWith(prefix)
+      ? target.pathname.slice(prefix.length).split("/").map(decodeURIComponent).join("/")
+      : undefined;
+    const entry = path === undefined ? undefined : files[path];
+    if (path === undefined || entry === undefined) {
+      return Promise.reject(new Error(`unexpected source request: ${target.href}`));
+    }
+    expect(target.searchParams.get("ref")).toBe(SOURCE_COMMIT);
+    expect(expected).toBe(SOURCE_COMMIT);
+    const bytes = encoder.encode(entry.content);
+    return blobOid(bytes).then((sha) => Response.json({
+      type: "file", path, sha, encoding: "base64", content: base64(bytes), size: bytes.byteLength,
+    }));
   });
 }
 
@@ -121,20 +128,29 @@ async function check(
   problemId: string,
   benchmark: Benchmark = vectors.benchmark,
   options: Readonly<{ truncated?: boolean }> = {},
-): Promise<{ result: ToolchainCheck | UnsupportedToolchainError; source: ReturnType<typeof vi.fn<typeof fetch>> }> {
+): Promise<{
+  result: ToolchainCheck | UnsupportedToolchainError;
+  source: ReturnType<typeof vi.fn<typeof fetch>>;
+  bench: ReturnType<typeof vi.fn<typeof fetch>>;
+}> {
   const source = await sourceFetch(files, options);
+  const bench = benchmarkFetch(benchmark);
   const provider = new GitHubProvider(
-    undefined, undefined, source, undefined, undefined, undefined, benchmarkFetch(benchmark), source,
+    undefined, undefined, source, undefined, undefined, undefined, bench, source,
   );
   try {
-    return { result: await provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem(problemId)), source };
+    return { result: await provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem(problemId)), source, bench };
   } catch (error) {
-    if (error instanceof UnsupportedToolchainError) return { result: error, source };
+    if (error instanceof UnsupportedToolchainError) return { result: error, source, bench };
     throw error;
   }
 }
 
 describe("intake toolchain request mirror", () => {
+  beforeEach(() => {
+    clearBenchmarkFileCache();
+  });
+
   // The vectors also record the authoritative selector's outcome, checked
   // against leanprover/lean-eval's select_submission_toolchain.py when the
   // vectors change. Intake may only refuse what the selector refuses.
@@ -157,15 +173,7 @@ describe("intake toolchain request mirror", () => {
     });
   }
 
-  it("leaves an incomplete source tree to the selector", async () => {
-    const files = vectors.cases[0]?.files;
-    if (files === undefined) throw new Error("missing vector");
-    const { result, source } = await check(files, "two_plus_two", vectors.benchmark, { truncated: true });
-    expect(result).toEqual({ status: "skipped", reason: "source_tree_incomplete" });
-    expect(source).toHaveBeenCalledOnce();
-  });
-
-  it("bounds source blob reads and leaves larger sources to the selector", async () => {
+  it("bounds source reads and leaves larger sources to the selector", async () => {
     const files: Record<string, FileEntry> = {};
     for (let index = 0; index <= MAX_SOURCE_BLOB_READS; index += 1) {
       files[`w${String(index).padStart(2, "0")}/lean-toolchain`] = { mode: "100644", content: `leanprover/lean4:v4.0.${String(index)}\n` };
@@ -174,7 +182,7 @@ describe("intake toolchain request mirror", () => {
     }
     const { result, source } = await check(files, "two_plus_two");
     expect(result).toEqual({ status: "skipped", reason: "source_workspaces_exceed_bound" });
-    expect(source).toHaveBeenCalledTimes(1 + MAX_SOURCE_BLOB_READS);
+    expect(source).toHaveBeenCalledOnce();
   });
 
   it("reads only the pins of attempted workspaces when every request is supported", async () => {
@@ -186,20 +194,80 @@ describe("intake toolchain request mirror", () => {
     expect(source).toHaveBeenCalledTimes(2);
   });
 
+  it("spends no benchmark read when no attempted workspace has a pin", async () => {
+    const unpinned = vectors.cases.find((vector) => vector.name === "missing pin selects the default");
+    if (unpinned === undefined) throw new Error("missing vector");
+    const { result, source, bench } = await check(unpinned.files, unpinned.problem);
+    expect(result).toEqual({ status: "checked" });
+    expect(source).toHaveBeenCalledOnce();
+    expect(bench).not.toHaveBeenCalled();
+  });
+
+  it("reads each benchmark file once per benchmark commit", async () => {
+    const refused = vectors.cases[0];
+    if (refused === undefined) throw new Error("missing vector");
+    const first = await check(refused.files, refused.problem);
+    const second = await check(refused.files, refused.problem);
+    expect(first.result).toBeInstanceOf(UnsupportedToolchainError);
+    expect(second.result).toBeInstanceOf(UnsupportedToolchainError);
+    expect(first.bench).toHaveBeenCalledTimes(6);
+    expect(second.bench).not.toHaveBeenCalled();
+  });
+
+  it("leaves an incomplete source tree to the selector", async () => {
+    const files = vectors.cases[0]?.files;
+    if (files === undefined) throw new Error("missing vector");
+    const { result, source } = await check(files, "two_plus_two", vectors.benchmark, { truncated: true });
+    expect(result).toEqual({ status: "skipped", reason: "source_tree_incomplete" });
+    expect(source).toHaveBeenCalledOnce();
+  });
+
   it("skips a benchmark registry whose configurations it cannot read exactly", async () => {
+    const files = vectors.cases[0]?.files;
+    if (files === undefined) throw new Error("missing vector");
     const registry = { ...vectors.benchmark.registry, configurations: { latest: "." } };
-    const { result, source } = await check({}, "two_plus_two", { ...vectors.benchmark, registry });
+    const { result, source } = await check(files, "two_plus_two", { ...vectors.benchmark, registry });
     expect(result).toEqual({ status: "skipped", reason: "benchmark_registry_undecidable" });
-    expect(source).not.toHaveBeenCalled();
+    expect(source).toHaveBeenCalledOnce();
   });
 
   it("propagates a benchmark read failure for intake to log and skip", async () => {
-    const source = await sourceFetch({});
+    const files = vectors.cases[0]?.files;
+    if (files === undefined) throw new Error("missing vector");
+    const source = await sourceFetch(files);
     const benchmark = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ error: "broker_unavailable" }, { status: 503 })));
     const provider = new GitHubProvider(undefined, undefined, source, undefined, undefined, undefined, benchmark, source);
     await expect(provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem("two_plus_two")))
       .rejects.toMatchObject({ status: 503 });
-    expect(source).not.toHaveBeenCalled();
+    expect(source).toHaveBeenCalledOnce();
+  });
+
+  it("stops at its overall deadline", async () => {
+    const files = vectors.cases[0]?.files;
+    if (files === undefined) throw new Error("missing vector");
+    const source = await sourceFetch(files);
+    const provider = new GitHubProvider(
+      undefined, undefined, source, undefined, undefined, undefined, benchmarkFetch(vectors.benchmark), source,
+    );
+    const deadline = new AbortController();
+    deadline.abort(new DOMException("deadline", "TimeoutError"));
+    const signals: (AbortSignal | null | undefined)[] = [];
+    source.mockImplementationOnce((_input, init) => {
+      signals.push(init?.signal);
+      return Promise.reject(init?.signal?.reason as Error);
+    });
+    await expect(provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem("two_plus_two"), deadline.signal))
+      .rejects.toMatchObject({ name: "TimeoutError" });
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it("refuses source trees larger than its bound", async () => {
+    const source = vi.fn<typeof fetch>(() => Promise.resolve(new Response("x".repeat(2 * 1024 * 1024 + 1))));
+    const provider = new GitHubProvider(
+      undefined, undefined, source, undefined, undefined, undefined, benchmarkFetch(vectors.benchmark), source,
+    );
+    await expect(provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem("two_plus_two")))
+      .rejects.toMatchObject({ status: 413 });
   });
 });
 

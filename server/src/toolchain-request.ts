@@ -192,7 +192,7 @@ export function isRegularBlob(entry: SourceTreeEntry): boolean {
  */
 export function workspaceCandidates(
   entries: readonly SourceTreeEntry[],
-  stubBlobSha: string,
+  stubBlobSha: string | null,
 ): WorkspaceCandidate[] {
   const pins = new Map<string, SourceTreeEntry>();
   const lakefiles = new Map<string, SourceTreeEntry>();

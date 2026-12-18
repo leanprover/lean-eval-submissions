@@ -7,7 +7,8 @@ own outputs against the vectors below; these tests assert the same vectors
 against Python, so the two sides are tied together by the checked-in fixtures.
 
 The selector comparison needs a lean-eval checkout. Set LEAN_EVAL_ROOT to one
-to run it; it builds each vector as a git commit, fetches it the way
+to run it, as .github/workflows/toolchain-selector-drift.yml does against
+lean-eval main; it builds each vector as a git commit, fetches it the way
 scripts/fetch_submission.py does, and runs the selector on the archive.
 """
 from __future__ import annotations
@@ -116,6 +117,8 @@ class ToolchainRequestVectorTests(unittest.TestCase):
     def test_recorded_selector_outcomes(self):
         checkout = os.environ.get("LEAN_EVAL_ROOT")
         if not checkout:
+            # The drift workflow sets this so a missing checkout cannot pass silently.
+            self.assertNotEqual(os.environ.get("LEAN_EVAL_SELECTOR_REQUIRED"), "true")
             self.skipTest("set LEAN_EVAL_ROOT to a leanprover/lean-eval checkout")
         scripts = Path(checkout) / "scripts"
         for case in REQUEST_VECTORS["cases"]:

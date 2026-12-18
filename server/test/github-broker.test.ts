@@ -335,19 +335,25 @@ describe("GitHub App broker", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("allows only proof-bound recursive tree and blob reads for the intake toolchain check", async () => {
-    const blob = "d".repeat(40);
+  it("allows only the proven commit's tree and toolchain files at that commit", async () => {
+    const root = "c".repeat(40);
     const upstream = vi.fn<typeof fetch>((input) => {
       const url = inputUrl(input);
       if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 125 }));
       if (url.endsWith("/access_tokens")) {
         return Promise.resolve(Response.json({ token: "ghs_tree-installation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
       }
-      if (url === `https://api.github.com/repos/alice/proofs/git/trees/${COMMIT}?recursive=1`) {
-        return Promise.resolve(Response.json({ sha: "c".repeat(40), tree: [], truncated: false }));
+      if (url === `https://api.github.com/repos/alice/proofs/git/commits/${COMMIT}`) {
+        return Promise.resolve(Response.json({ sha: COMMIT, tree: { sha: root } }));
       }
-      if (url === `https://api.github.com/repos/alice/proofs/git/blobs/${blob}`) {
-        return Promise.resolve(Response.json({ sha: blob, encoding: "base64", content: "eA==", size: 1 }));
+      if (url === `https://api.github.com/repos/alice/proofs/git/trees/${COMMIT}?recursive=1`) {
+        return Promise.resolve(Response.json({ sha: root, tree: [], truncated: false }));
+      }
+      const file = /\/repos\/alice\/proofs\/contents\/(.+)\?ref=/.exec(url)?.[1];
+      if (file !== undefined) {
+        return Promise.resolve(Response.json({
+          type: "file", path: file.split("/").map(decodeURIComponent).join("/"), encoding: "base64", content: "eA==", size: 1,
+        }));
       }
       return Promise.reject(new Error(`unexpected GitHub call: ${url}`));
     });
@@ -358,32 +364,45 @@ describe("GitHub App broker", () => {
         upstream,
         NOW,
       );
-    expect((await read("source", `git/trees/${COMMIT}?recursive=1`, COMMIT)).status).toBe(200);
-    expect((await read("source", `git/blobs/${blob}`, blob)).status).toBe(200);
+    const tree = await read("source", `git/trees/${COMMIT}?recursive=1`, COMMIT);
+    expect(tree.status).toBe(200);
+    expect(await tree.json()).toEqual({ sha: root, tree: [], truncated: false });
+    for (const path of ["lean-toolchain", "a/b/lakefile.toml", "My%20Proof/lean-toolchain"]) {
+      expect((await read("source", `contents/${path}?ref=${COMMIT}`, COMMIT)).status, path).toBe(200);
+    }
     const before = upstream.mock.calls.length;
     for (const [authority, suffix, proof, status] of [
       ["source", `git/trees/${COMMIT}`, COMMIT, 403],
       ["source", `git/trees/${COMMIT}?recursive=1&page=2`, COMMIT, 403],
-      ["source", `git/trees/${COMMIT}?recursive=1`, null, 400],
-      ["source", `git/trees/${COMMIT}?recursive=1`, blob, 403],
-      ["source", `git/blobs/${blob}`, COMMIT, 403],
-      ["source", `git/blobs/${blob}?ref=main`, blob, 403],
+      ["source", `git/trees/${COMMIT}?recursive=1`, null, 403],
+      ["source", `git/trees/${root}?recursive=1`, COMMIT, 403],
+      ["source", `git/blobs/${root}`, root, 403],
       ["source", "git/trees/main?recursive=1", COMMIT, 403],
-      ["source", `contents/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/lean-toolchain?ref=${COMMIT}`, null, 403],
+      ["source", `contents/lean-toolchain?ref=main`, COMMIT, 403],
+      ["source", `contents/lean-toolchain`, COMMIT, 403],
+      ["source", `contents/Submission.lean?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/README.md?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a%2F..%2Fsecret%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
       ["legacy_source", `git/trees/${COMMIT}?recursive=1`, COMMIT, 403],
-      ["legacy_source", `git/blobs/${blob}`, blob, 403],
+      ["legacy_source", `contents/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
     ] as const) {
       expect((await read(authority, suffix, proof)).status, `${authority} ${suffix}`).toBe(status);
     }
     expect(upstream.mock.calls.length).toBe(before);
   });
 
-  it("validates source tree and blob responses against their requested identity", async () => {
-    const blob = "d".repeat(40);
-    const responses = [
-      Response.json({ sha: "c".repeat(40), tree: {}, truncated: false }),
-      Response.json({ sha: "e".repeat(40), encoding: "base64", content: "eA==", size: 1 }),
-      Response.json({ sha: blob, encoding: "base64", content: "eA==", size: 64 * 1024 + 1 }),
+  it("refuses a tree that is not the proven commit's root, or is too large, or is malformed", async () => {
+    const root = "c".repeat(40);
+    const trees = [
+      Response.json({ sha: "e".repeat(40), tree: [], truncated: false }),
+      new Response(`{"sha":"${root}","tree":[${'"x",'.repeat(600_000)}"x"],"truncated":false}`),
+      Response.json({ sha: root, tree: {}, truncated: false }),
+    ];
+    const files = [
+      Response.json({ type: "file", path: "other/lean-toolchain", encoding: "base64", content: "eA==", size: 1 }),
+      Response.json({ type: "file", path: "lean-toolchain", encoding: "base64", content: "eA==", size: 64 * 1024 + 1 }),
     ];
     const upstream = vi.fn<typeof fetch>((input) => {
       const url = inputUrl(input);
@@ -391,23 +410,26 @@ describe("GitHub App broker", () => {
       if (url.endsWith("/access_tokens")) {
         return Promise.resolve(Response.json({ token: "ghs_tree-validation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
       }
-      const next = responses.shift();
+      if (url.includes("/git/commits/")) return Promise.resolve(Response.json({ sha: COMMIT, tree: { sha: root } }));
+      const next = url.includes("/git/trees/") ? trees.shift() : files.shift();
       return next === undefined ? Promise.reject(new Error(`unexpected GitHub call: ${url}`)) : Promise.resolve(next);
     });
     const statuses = [];
-    for (const [suffix, proof] of [
-      [`git/trees/${COMMIT}?recursive=1`, COMMIT],
-      [`git/blobs/${blob}`, blob],
-      [`git/blobs/${blob}`, blob],
-    ] as const) {
+    for (const suffix of [
+      `git/trees/${COMMIT}?recursive=1`,
+      `git/trees/${COMMIT}?recursive=1`,
+      `git/trees/${COMMIT}?recursive=1`,
+      `contents/lean-toolchain?ref=${COMMIT}`,
+      `contents/lean-toolchain?ref=${COMMIT}`,
+    ]) {
       statuses.push((await handleBrokerRequest(
-        brokerRequest("source", `https://api.github.com/repos/alice/proofs/${suffix}`, { expectedCommit: proof }),
+        brokerRequest("source", `https://api.github.com/repos/alice/proofs/${suffix}`, { expectedCommit: COMMIT }),
         environment(),
         upstream,
         NOW,
       )).status);
     }
-    expect(statuses).toEqual([502, 409, 502]);
+    expect(statuses).toEqual([409, 413, 502, 502, 502]);
   });
 
   it("rejects a dispatch whose tag and workflow commit disagree", async () => {
