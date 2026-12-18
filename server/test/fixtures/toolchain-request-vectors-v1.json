@@ -701,6 +701,26 @@
       ]
     },
     {
+      "name": "pin deeper than the read bound is left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "a/b/c/d/e/f/g/h/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "a/b/c/d/e/f/g/h/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "a/b/c/d/e/f/g/h/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    },
+    {
       "name": "lakefile outside the TOML subset is left to the selector",
       "problem": "two_plus_two",
       "files": {

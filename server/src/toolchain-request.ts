@@ -25,8 +25,13 @@ export const MAX_CONFIGURATIONS = 8;
 export const MAX_TOOLCHAIN_FILE_BYTES = 256;
 // Workspace lakefiles are small; larger ones are left to the selector.
 export const MAX_LAKEFILE_BYTES = 64 * 1024;
-// Distinct source blobs read per submission; more workspaces skip the check.
-export const MAX_SOURCE_BLOB_READS = 16;
+// Source files read per submission; more workspaces skip the check. The
+// broker walks each file's trees from the commit, so reads and depth are kept
+// small: an ordinary submission reads one pin and at most one lakefile.
+export const MAX_SOURCE_BLOB_READS = 4;
+// Path segments in a file intake reads; deeper files are left to the selector.
+// The broker enforces the same bound.
+export const MAX_SOURCE_FILE_DEPTH = 8;
 
 export type ToolchainRegistry = Readonly<{
   configurations: ReadonlyMap<string, string>;

@@ -425,6 +425,7 @@ describe("GitHub App broker", () => {
       ["source", `contents/private.txt?ref=${COMMIT}`, COMMIT, 403],
       ["source", `contents/Submission.lean?ref=${COMMIT}`, COMMIT, 403],
       ["source", `contents/a%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a/b/c/d/e/f/g/h/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
       ["source", `contents/a%2F..%2Fsecret%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
       ["legacy_source", `git/trees/${COMMIT}?recursive=1`, COMMIT, 403],
       ["legacy_source", `contents/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],

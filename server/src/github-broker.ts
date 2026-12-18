@@ -789,7 +789,9 @@ async function gitBlobOid(bytes: Uint8Array): Promise<string> {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const MAX_SOURCE_FILE_DEPTH = 16;
+// Matches the Worker's toolchain-request.ts bound; each segment costs one
+// GitHub tree read on the submitter's own installation.
+const MAX_SOURCE_FILE_DEPTH = 8;
 const MAX_SOURCE_FILE_BYTES = 64 * 1024;
 
 // A file is read only as the regular blob that the proven commit's trees name

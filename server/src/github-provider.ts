@@ -19,6 +19,7 @@ import {
   lakefileNamesProblem,
   MAX_LAKEFILE_BYTES,
   MAX_SOURCE_BLOB_READS,
+  MAX_SOURCE_FILE_DEPTH,
   MAX_TOOLCHAIN_FILE_BYTES,
   problemSupportRoles,
   problemToolchains,
@@ -1255,9 +1256,11 @@ export class GitHubProvider {
     if (tree.some((entry) => entry.path === ".gitattributes" || entry.path.endsWith("/.gitattributes"))) {
       return skipped("source_gitattributes");
     }
+    const readable = (entry: SourceTreeEntry, maxBytes: number): boolean =>
+      isRegularBlob(entry) && entry.size !== null && entry.size <= maxBytes &&
+      entry.path.split("/").length <= MAX_SOURCE_FILE_DEPTH;
     const pinned = (candidate: WorkspaceCandidate): candidate is WorkspaceCandidate & { pin: SourceTreeEntry } =>
-      candidate.pin !== null && isRegularBlob(candidate.pin) && candidate.pin.size !== null &&
-      candidate.pin.size <= MAX_TOOLCHAIN_FILE_BYTES;
+      candidate.pin !== null && readable(candidate.pin, MAX_TOOLCHAIN_FILE_BYTES);
     if (!workspaceCandidates(tree, null).some(pinned)) return { status: "checked" };
 
     const commit = problem.benchmarkCommit;
@@ -1294,8 +1297,7 @@ export class GitHubProvider {
     const offending = candidates.flatMap((candidate) => {
       const requested = pins.get(candidate.pin.sha) ?? null;
       const lakefile = candidate.lakefile;
-      return requested === null || supported.includes(requested) ||
-          lakefile.size === null || lakefile.size > MAX_LAKEFILE_BYTES
+      return requested === null || supported.includes(requested) || !readable(lakefile, MAX_LAKEFILE_BYTES)
         ? []
         : [{ candidate, requested }];
     });
