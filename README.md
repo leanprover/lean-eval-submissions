@@ -51,8 +51,10 @@ cannot evaluate that problem with. The response names the requesting
 `toolchain_file` and the `supported_toolchains`. The check reads the same
 benchmark files at the commit that resolved the problem and the same source
 files at the submitted commit. It refuses only requests the selection below
-would certainly reject; when it cannot decide exactly or cannot read GitHub,
-it admits the submission and leaves the decision to evaluation.
+would certainly reject. When it cannot decide exactly (for example, the
+source has a `.gitattributes` file, or a `lakefile.toml` uses TOML beyond the
+subset it reads) or cannot read GitHub, it admits the submission and leaves
+the decision to evaluation.
 
 The archive lane freezes this selection against its exact benchmark checkout.
 Evaluation verifies the source metadata, repeats the selection, installs the

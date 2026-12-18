@@ -1,0 +1,409 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "text": "name = \"a\"\nbroken = [\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"other\"\ndescription = '''\nname = \"two_plus_two\"\n'''\n",
+      "subset_root": {
+        "name": "other",
+        "description": "name = \"two_plus_two\"\n"
+      }
+    },
+    {
+      "text": "description = \"\"\"\nsupported_configurations = [\"latest\"]\n\"\"\"\nid = \"x\"\n",
+      "subset_root": {
+        "description": "supported_configurations = [\"latest\"]\n",
+        "id": "x"
+      }
+    },
+    {
+      "text": "name = \"a\"\nname = \"b\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\"\n[name]\n",
+      "subset_root": null
+    },
+    {
+      "text": "[t]\nx = 1\n[t]\n",
+      "subset_root": null
+    },
+    {
+      "text": "[[t]]\nx=1\n[[t]]\nx=2\n",
+      "subset_root": {}
+    },
+    {
+      "text": "[t]\n[[t]]\n",
+      "subset_root": null
+    },
+    {
+      "text": "[[t]]\n[t]\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\" # c\n",
+      "subset_root": {
+        "name": "a"
+      }
+    },
+    {
+      "text": "name = \"a\"\r\n",
+      "subset_root": {
+        "name": "a"
+      }
+    },
+    {
+      "text": "name = \"a\"\r",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\\u0041\"\n",
+      "subset_root": {
+        "name": "aA"
+      }
+    },
+    {
+      "text": "name = \"a\\x41\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\\e\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"\\uD800\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"\"\"a\"\"\"\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = '''a''''\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"\"\"\\\n   a\"\"\"\n",
+      "subset_root": {
+        "name": "a"
+      }
+    },
+    {
+      "text": "name = \"\"\"a\\  \n  b\"\"\"\n",
+      "subset_root": {
+        "name": "ab"
+      }
+    },
+    {
+      "text": "name = \"\"\"a\\ b\"\"\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = [1, 2, ]\nname=\"x\"\n",
+      "subset_root": {
+        "a": [
+          1,
+          2
+        ],
+        "name": "x"
+      }
+    },
+    {
+      "text": "a = [\n # c\n 1,\n]\n",
+      "subset_root": {
+        "a": [
+          1
+        ]
+      }
+    },
+    {
+      "text": "a = [[1]]\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = {x = 1}\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = 1.5\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = 1979-05-27\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = 0x10\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = 01\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = -0\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = +1\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = true\nb = false\n",
+      "subset_root": {
+        "a": true,
+        "b": false
+      }
+    },
+    {
+      "text": "a = trueish\n",
+      "subset_root": null
+    },
+    {
+      "text": "\"name\" = \"a\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "a.b = 1\n",
+      "subset_root": null
+    },
+    {
+      "text": "[a.b]\n",
+      "subset_root": null
+    },
+    {
+      "text": "[ a ]\nx = 1\n",
+      "subset_root": {}
+    },
+    {
+      "text": "[[ a ]]\n",
+      "subset_root": {}
+    },
+    {
+      "text": "name = \"a\u007f\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\tb\"\n",
+      "subset_root": {
+        "name": "a\tb"
+      }
+    },
+    {
+      "text": "# c\u0001\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = 'a\tb'\n",
+      "subset_root": {
+        "name": "a\tb"
+      }
+    },
+    {
+      "text": "name = \"a\"  \t# x\n",
+      "subset_root": {
+        "name": "a"
+      }
+    },
+    {
+      "text": "\ufeffname = \"a\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "x = \"\"\"\n\"\"\"\n",
+      "subset_root": {
+        "x": ""
+      }
+    },
+    {
+      "text": "x = '''\r\nfoo'''\n",
+      "subset_root": {
+        "x": "foo"
+      }
+    },
+    {
+      "text": "x = \"\"\"a\r b\"\"\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "name = \"a\" b\n",
+      "subset_root": null
+    },
+    {
+      "text": "name=\"a\"",
+      "subset_root": {
+        "name": "a"
+      }
+    },
+    {
+      "text": "",
+      "subset_root": {}
+    },
+    {
+      "text": "\n\n",
+      "subset_root": {}
+    },
+    {
+      "text": "a = []\n",
+      "subset_root": {
+        "a": []
+      }
+    },
+    {
+      "text": "a = [\n\"x\"\n,\n\"y\"]\n",
+      "subset_root": {
+        "a": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "text": "a = [\"x\" \"y\"]\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = [,]\n",
+      "subset_root": null
+    },
+    {
+      "text": "a = 123456789012345\n",
+      "subset_root": {
+        "a": 123456789012345
+      }
+    },
+    {
+      "text": "k = \"\u00e9\"\n",
+      "subset_root": {
+        "k": "\u00e9"
+      }
+    },
+    {
+      "text": "k = \"\\U0001F600\"\n",
+      "subset_root": {
+        "k": "\ud83d\ude00"
+      }
+    },
+    {
+      "text": "k = \"\\U00110000\"\n",
+      "subset_root": null
+    },
+    {
+      "text": "k = \"\"\n",
+      "subset_root": {
+        "k": ""
+      }
+    },
+    {
+      "text": "k = ''\n",
+      "subset_root": {
+        "k": ""
+      }
+    },
+    {
+      "text": "k = \"\"\"\"\"\"\n",
+      "subset_root": {
+        "k": ""
+      }
+    },
+    {
+      "text": "k = ''''''\n",
+      "subset_root": {
+        "k": ""
+      }
+    },
+    {
+      "text": "k = \"\"\" \"\" \"\"\"\n",
+      "subset_root": {
+        "k": " \"\" "
+      }
+    },
+    {
+      "text": "k = ''' '' '''\n",
+      "subset_root": {
+        "k": " '' "
+      }
+    },
+    {
+      "text": "id = \"abel_ruffini\"\ntitle = \"Abel\u2013Ruffini theorem\"\ngroup = \"formalization-evaluation\"\nstatus = \"archived\"\nvisible = true\nstatement_revision = 1\ntags = []\nmodule = \"LeanEval.Algebra.AbelRuffini\"\nholes = [\"abel_ruffini\"]\nsubmitter = \"Kim Morrison\"\nnotes = \"\u00a757 of Oliver Knill's 'Some Fundamental Theorems in Mathematics' gives the Abel\u2013Ruffini theorem in degree-threshold form: for each n \u2265 1, every complex root of every degree-n rational polynomial lies in solvableByRad \u211a \u2102 if and only if n \u2264 4. This packages solvability of all linear, quadratic, cubic, and quartic equations by radicals together with the failure of such a universal statement from degree five onward. Mathlib defines solvableByRad and proves the direction from radical solvability of a root to solvability of the associated Galois group, and the Archive contains a specific nonsolvable quintic, but Mathlib does not currently contain this full degree-boundary theorem. Distinct from the existing solvable_by_radicals_converse problem (the per-polynomial Galois characterization).\"\nsource = \"P. Ruffini (1799), N. H. Abel (1824), \u00c9. Galois (1832). Listed as \u00a757 in O. Knill, Some Fundamental Theorems in Mathematics (https://people.math.harvard.edu/~knill/graphgeometry/papers/fundamental.pdf); the general-quintic insolvability is #16 on Freek Wiedijk's 'Formalizing 100 Theorems' list (https://www.cs.ru.nl/~freek/100/).\"\ninformal_solution = \"For n \u2264 4: every degree-n polynomial over \u211a has a solvable Galois group (subgroups of S\u2084 are solvable), and by the Galois correspondence for radical extensions (Kummer theory in characteristic zero) a solvable Galois group implies every root lies in solvableByRad \u2014 concretely the Cardano formula for cubics and the Ferrari/resolvent reduction for quartics exhibit the roots by radicals. For n \u2265 5: exhibit one degree-n polynomial whose Galois group is not solvable (e.g. a polynomial reducing to X\u2075\u22124X+2 with Galois group S\u2085, padded by linear factors to degree n), so by the forward direction of Abel\u2013Ruffini some root is not in solvableByRad, refuting the universally-quantified left-hand side. Combining, the iff holds exactly at the boundary n \u2264 4.\"\n\n[[status_history]]\nstatus = \"archived\"\neffective_date = \"2026-08-20\"\nreason = \"policy\"\n",
+      "subset_root": {
+        "id": "abel_ruffini",
+        "title": "Abel\u2013Ruffini theorem",
+        "group": "formalization-evaluation",
+        "status": "archived",
+        "visible": true,
+        "statement_revision": 1,
+        "tags": [],
+        "module": "LeanEval.Algebra.AbelRuffini",
+        "holes": [
+          "abel_ruffini"
+        ],
+        "submitter": "Kim Morrison",
+        "notes": "\u00a757 of Oliver Knill's 'Some Fundamental Theorems in Mathematics' gives the Abel\u2013Ruffini theorem in degree-threshold form: for each n \u2265 1, every complex root of every degree-n rational polynomial lies in solvableByRad \u211a \u2102 if and only if n \u2264 4. This packages solvability of all linear, quadratic, cubic, and quartic equations by radicals together with the failure of such a universal statement from degree five onward. Mathlib defines solvableByRad and proves the direction from radical solvability of a root to solvability of the associated Galois group, and the Archive contains a specific nonsolvable quintic, but Mathlib does not currently contain this full degree-boundary theorem. Distinct from the existing solvable_by_radicals_converse problem (the per-polynomial Galois characterization).",
+        "source": "P. Ruffini (1799), N. H. Abel (1824), \u00c9. Galois (1832). Listed as \u00a757 in O. Knill, Some Fundamental Theorems in Mathematics (https://people.math.harvard.edu/~knill/graphgeometry/papers/fundamental.pdf); the general-quintic insolvability is #16 on Freek Wiedijk's 'Formalizing 100 Theorems' list (https://www.cs.ru.nl/~freek/100/).",
+        "informal_solution": "For n \u2264 4: every degree-n polynomial over \u211a has a solvable Galois group (subgroups of S\u2084 are solvable), and by the Galois correspondence for radical extensions (Kummer theory in characteristic zero) a solvable Galois group implies every root lies in solvableByRad \u2014 concretely the Cardano formula for cubics and the Ferrari/resolvent reduction for quartics exhibit the roots by radicals. For n \u2265 5: exhibit one degree-n polynomial whose Galois group is not solvable (e.g. a polynomial reducing to X\u2075\u22124X+2 with Galois group S\u2085, padded by linear factors to degree n), so by the forward direction of Abel\u2013Ruffini some root is not in solvableByRad, refuting the universally-quantified left-hand side. Combining, the iff holds exactly at the boundary n \u2264 4."
+      }
+    },
+    {
+      "text": "name = \"abel_ruffini\"\ntestDriver = \"workspace_test\"\ndefaultTargets = [\"Challenge\", \"Solution\", \"Submission\"]\nallowNonModules = true\n\n[leanOptions]\nautoImplicit = false\n\n[[require]]\nname = \"lean-pool\"\ngit = \"https://github.com/Vilin97/lean-pool.git\"\nrev = \"e9d53e9cbcff8dfd0cc816ba94db7a26b082929f\"\n\n[[require]]\nname = \"cfsg\"\ngit = \"https://github.com/AxiomMath/CFSG.git\"\nrev = \"5437cdc31389dd9aeaa5c2a9465a4e164f8dea33\"\n\n[[require]]\nname = \"Stacks\"\ngit = \"https://github.com/AxiomMath/Stacks.git\"\nrev = \"c496df0d9beea9deaeabcea8492605f9a0a2313b\"\n\n[[require]]\nname = \"mathlib\"\ngit = \"https://github.com/leanprover-community/mathlib4.git\"\nrev = \"b19a33db3379b26e9dd8e640ee93c4f0548fca0a\"\n\n[[lean_lib]]\nname = \"Challenge\"\n\n[[lean_lib]]\nname = \"Solution\"\n\n[[lean_lib]]\nname = \"Submission\"\n\n[[lean_exe]]\nname = \"workspace_test\"\nroot = \"WorkspaceTest\"\n",
+      "subset_root": {
+        "name": "abel_ruffini",
+        "testDriver": "workspace_test",
+        "defaultTargets": [
+          "Challenge",
+          "Solution",
+          "Submission"
+        ],
+        "allowNonModules": true
+      }
+    },
+    {
+      "text": "id = \"agol_virtual_fibering\"\ntitle = \"Agol's virtual fibering theorem\"\ngroup = \"formalization-evaluation\"\nstatus = \"draft\"\nvisible = true\nstatement_revision = 1\ntags = []\nmodule = \"LeanEval.Topology.AgolVirtualFibering\"\nholes = [\"agol_virtual_fibering\"]\nsupported_configurations = [\"latest\", \"rc\", \"stable\"]\nsubmitter = \"Edward Lockhart\"\nsource = \"I. Agol, The virtual Haken conjecture (with an appendix by I. Agol, D. Groves, and J. Manning), Doc. Math. 18 (2013), 1045\u20131087; I. Agol, Criteria for virtual fibering, J. Topol. 1 (2008), 269\u2013284.\"\nnotes = \"\"\"\nStated against Tau Ceti (TauCeti.VirtualFiberingConjecture.{0} spelled out): every closed connected smooth hyperbolic 3-manifold has a connected finite-sheeted covering space that fibers over the circle S^1.\n\"\"\"\ninformal_solution = \"\"\"\nAs in the proof of the virtual Haken theorem, combine Kahn-Markovic's surface subgroup theorem (2012), Bergeron-Wise cubulation (2012), and Agol's theorem that cubulated hyperbolic groups are virtually special (2013) to obtain a finite-index subgroup of pi_1(M) embedding into a right-angled Artin group (RAAG) and corresponding to an orientable irreducible cover M'. Every RAAG is virtually RFRS (residually finite rationally solvable), and subgroups inherit RFRS, so pi_1(M') is virtually RFRS. Since pi_1(M') is infinite, finitely generated and virtually RFRS, it has a finite-index RFRS subgroup with nonzero first Betti number, and Agol's 2008 virtual fibering criterion (for a closed irreducible orientable 3-manifold with RFRS fundamental group and a nonzero class in H^1) gives a finite-sheeted cover of M' that fibers over S^1; composing covers gives one for M.\n\"\"\"\n",
+      "subset_root": {
+        "id": "agol_virtual_fibering",
+        "title": "Agol's virtual fibering theorem",
+        "group": "formalization-evaluation",
+        "status": "draft",
+        "visible": true,
+        "statement_revision": 1,
+        "tags": [],
+        "module": "LeanEval.Topology.AgolVirtualFibering",
+        "holes": [
+          "agol_virtual_fibering"
+        ],
+        "supported_configurations": [
+          "latest",
+          "rc",
+          "stable"
+        ],
+        "submitter": "Edward Lockhart",
+        "source": "I. Agol, The virtual Haken conjecture (with an appendix by I. Agol, D. Groves, and J. Manning), Doc. Math. 18 (2013), 1045\u20131087; I. Agol, Criteria for virtual fibering, J. Topol. 1 (2008), 269\u2013284.",
+        "notes": "Stated against Tau Ceti (TauCeti.VirtualFiberingConjecture.{0} spelled out): every closed connected smooth hyperbolic 3-manifold has a connected finite-sheeted covering space that fibers over the circle S^1.\n",
+        "informal_solution": "As in the proof of the virtual Haken theorem, combine Kahn-Markovic's surface subgroup theorem (2012), Bergeron-Wise cubulation (2012), and Agol's theorem that cubulated hyperbolic groups are virtually special (2013) to obtain a finite-index subgroup of pi_1(M) embedding into a right-angled Artin group (RAAG) and corresponding to an orientable irreducible cover M'. Every RAAG is virtually RFRS (residually finite rationally solvable), and subgroups inherit RFRS, so pi_1(M') is virtually RFRS. Since pi_1(M') is infinite, finitely generated and virtually RFRS, it has a finite-index RFRS subgroup with nonzero first Betti number, and Agol's 2008 virtual fibering criterion (for a closed irreducible orientable 3-manifold with RFRS fundamental group and a nonzero class in H^1) gives a finite-sheeted cover of M' that fibers over S^1; composing covers gives one for M.\n"
+      }
+    },
+    {
+      "text": "id = \"affine_plane_cancellation\"\ntitle = \"Fujita\u2013Miyanishi\u2013Sugie\u2013Russell affine plane cancellation theorem\"\ngroup = \"formalization-evaluation\"\nstatus = \"draft\"\nvisible = true\nstatement_revision = 1\ntags = []\nmodule = \"LeanEval.AlgebraicGeometry.AffinePlaneCancellation\"\nholes = [\"affine_plane_cancellation\"]\nsubmitter = \"Edward Lockhart\"\nsource = \"T. Fujita, On Zariski problem, Proc. Japan Acad. Ser. A Math. Sci. 55 (1979), 106\u2013110; M. Miyanishi and T. Sugie, Affine surfaces containing cylinderlike open sets, J. Math. Kyoto Univ. 20 (1980), 11\u201342; P. Russell, On affine-ruled rational surfaces, Math. Ann. 255 (1981), 287\u2013302; T. Kambayashi, On the absence of nontrivial separable forms of the affine plane, J. Algebra 35 (1975), 449\u2013456.\"\nnotes = \"\"\"\nSolution of the two-dimensional Zariski cancellation problem over any perfect field k: if A[T_0, ..., T_{m-1}] is isomorphic as a k-algebra to k[X_0, ..., X_{m+1}] for some m >= 0, then A is isomorphic as a k-algebra to k[X_0, X_1]. Stated with zero new definitions on top of Mathlib.\n\"\"\"\ninformal_solution = \"\"\"\nFirst extend scalars from the perfect field k to an algebraic closure K: X = Spec(A_K) satisfies X x A^m = A^{m+2}, so X is a smooth factorial affine surface over K with trivial units (A_K^* = K^*), and the projection A^{m+2}_K = X x A^m_K -> X is a smooth surjective (in particular dominant and separable) morphism from affine space. By the Fujita-Miyanishi-Sugie-Russell characterization of the affine plane (proved via minimal SNC completions and the theory of open surfaces of logarithmic Kodaira dimension -infinity, valid also in positive characteristic by Russell 1981; see Kraft's Bourbaki survey, 1994-95, Theorem 1), a smooth factorial affine surface admitting a dominant separable morphism from affine space is isomorphic to A^2, so X = A^2_K. Finally, because k is perfect, A_K = K[X_0, X_1] descends to A = k[X_0, X_1] by Kambayashi's theorem (1975) that the affine plane has no nontrivial separable forms (using Jung-van der Kulk's amalgamated-product structure of Aut(k[x, y]) and Galois cohomology).\n\"\"\"\n",
+      "subset_root": {
+        "id": "affine_plane_cancellation",
+        "title": "Fujita\u2013Miyanishi\u2013Sugie\u2013Russell affine plane cancellation theorem",
+        "group": "formalization-evaluation",
+        "status": "draft",
+        "visible": true,
+        "statement_revision": 1,
+        "tags": [],
+        "module": "LeanEval.AlgebraicGeometry.AffinePlaneCancellation",
+        "holes": [
+          "affine_plane_cancellation"
+        ],
+        "submitter": "Edward Lockhart",
+        "source": "T. Fujita, On Zariski problem, Proc. Japan Acad. Ser. A Math. Sci. 55 (1979), 106\u2013110; M. Miyanishi and T. Sugie, Affine surfaces containing cylinderlike open sets, J. Math. Kyoto Univ. 20 (1980), 11\u201342; P. Russell, On affine-ruled rational surfaces, Math. Ann. 255 (1981), 287\u2013302; T. Kambayashi, On the absence of nontrivial separable forms of the affine plane, J. Algebra 35 (1975), 449\u2013456.",
+        "notes": "Solution of the two-dimensional Zariski cancellation problem over any perfect field k: if A[T_0, ..., T_{m-1}] is isomorphic as a k-algebra to k[X_0, ..., X_{m+1}] for some m >= 0, then A is isomorphic as a k-algebra to k[X_0, X_1]. Stated with zero new definitions on top of Mathlib.\n",
+        "informal_solution": "First extend scalars from the perfect field k to an algebraic closure K: X = Spec(A_K) satisfies X x A^m = A^{m+2}, so X is a smooth factorial affine surface over K with trivial units (A_K^* = K^*), and the projection A^{m+2}_K = X x A^m_K -> X is a smooth surjective (in particular dominant and separable) morphism from affine space. By the Fujita-Miyanishi-Sugie-Russell characterization of the affine plane (proved via minimal SNC completions and the theory of open surfaces of logarithmic Kodaira dimension -infinity, valid also in positive characteristic by Russell 1981; see Kraft's Bourbaki survey, 1994-95, Theorem 1), a smooth factorial affine surface admitting a dominant separable morphism from affine space is isomorphic to A^2, so X = A^2_K. Finally, because k is perfect, A_K = K[X_0, X_1] descends to A = k[X_0, X_1] by Kambayashi's theorem (1975) that the affine plane has no nontrivial separable forms (using Jung-van der Kulk's amalgamated-product structure of Aut(k[x, y]) and Galois cohomology).\n"
+      }
+    }
+  ]
+}

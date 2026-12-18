@@ -1,3 +1,5 @@
+import { parseTomlSubset } from "./toml-subset";
+
 // Early intake mirror of the benchmark's submission toolchain selection.
 //
 // The authoritative selection is leanprover/lean-eval's
@@ -78,28 +80,17 @@ export function decodeToolchainRegistry(text: string): ToolchainRegistry | null 
   return { configurations, roles };
 }
 
-function rootTable(text: string): string {
-  const tableStart = text.search(/^[\t ]*\[/mu);
-  return tableStart === -1 ? text : text.slice(0, tableStart);
-}
-
 /**
  * Read a manifest's supported_configurations. Absent means every role, as in
- * problem_configurations.supported_configurations. Any value this mirror does
- * not recognize also yields every role, so intake never rejects on it.
+ * problem_configurations.supported_configurations. A manifest or value this
+ * mirror cannot read exactly also yields every role, so intake never rejects
+ * on it.
  */
 export function problemSupportRoles(manifest: string): ReadonlySet<SupportRole> {
   const all = new Set<SupportRole>(SUPPORT_ROLES);
-  const matches = [...rootTable(manifest).matchAll(/^supported_configurations[\t ]*=[\t ]*\[([^\]\n]*)\][\t ]*\r?$/gmu)];
-  if (matches.length !== 1) return all;
-  const items = (matches[0]?.[1] ?? "").split(",").map((item) => item.trim()).filter((item) => item !== "");
-  const roles = new Set<SupportRole>();
-  for (const item of items) {
-    const value = /^"([a-z-]+)"$/u.exec(item)?.[1];
-    if (!isRole(value)) return all;
-    roles.add(value);
-  }
-  return roles.size === 0 ? all : roles;
+  const value = parseTomlSubset(manifest)?.get("supported_configurations");
+  if (!Array.isArray(value) || value.length === 0 || !value.every(isRole)) return all;
+  return new Set(value);
 }
 
 /**
@@ -230,14 +221,12 @@ export function workspaceCandidates(
 }
 
 /**
- * Whether a lakefile's root table names this problem in the exact form Lake
- * generates. Other spellings are left to the selector.
+ * Whether a lakefile's root name is this problem. tomllib ignores a lakefile
+ * it cannot parse, so only a document in the exactly readable TOML subset
+ * counts; anything else is left to the selector.
  */
 export function lakefileNamesProblem(text: string, problemId: string): boolean {
-  // tomllib refuses a byte order mark, so the selector ignores such a workspace.
-  if (text.startsWith("\ufeff")) return false;
-  const matches = [...rootTable(text).matchAll(/^name = "([A-Za-z0-9_-]+)"[\t ]*\r?$/gmu)];
-  return matches.length === 1 && matches[0]?.[1] === problemId;
+  return parseTomlSubset(text)?.get("name") === problemId;
 }
 
 /** Decode a lean-toolchain file as the selector does, or null when it would refuse it. */

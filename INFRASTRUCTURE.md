@@ -217,8 +217,10 @@ dispatch, both must verify the same repository identity, visibility, and exact
 40-character commit object. The legacy broker authority permits only repository
 metadata and that exact commit-object read; it cannot dispatch, read tags, or
 reach another GitHub API origin. The Source Reader authority may also read the
-exact commit's recursive tree and blobs by object ID, each bound to that ID,
-for the intake toolchain check below.
+exact commit's recursive tree and any blob in that repository by object ID,
+each bound to that ID, for the intake toolchain check. The installation token
+could already read those contents; the broker previously withheld them from
+the Worker.
 The broker pins all three reviewed identities: Source Reader App ID `4666604`,
 legacy workflow-reader client ID `Iv23liLATwL7VxAK37uX`, and Dispatcher App ID
 `4666633`. A well-formed but different App credential fails closed.

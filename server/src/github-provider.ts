@@ -1198,6 +1198,11 @@ export class GitHubProvider {
       "source tree response",
     ));
     if (tree === null) return skipped("source_tree_incomplete");
+    // Checkout attributes (encodings, filters, ident) can make the archived
+    // files differ from their blobs, so the mirror cannot decide exactly.
+    if (tree.some((entry) => entry.path === ".gitattributes" || entry.path.endsWith("/.gitattributes"))) {
+      return skipped("source_gitattributes");
+    }
     const candidates = workspaceCandidates(tree, stubFile.sha);
     let reads = 0;
     const pins = new Map<string, string | null>();

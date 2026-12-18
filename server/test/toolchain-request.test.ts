@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import tomlVectors from "./fixtures/toml-subset-vectors-v1.json";
 import vectors from "./fixtures/toolchain-request-vectors-v1.json";
 import { GitHubProvider, type IntakeProblem } from "../src/github-provider";
 import {
@@ -10,6 +11,7 @@ import {
   UnsupportedToolchainError,
   type ToolchainCheck,
 } from "../src/toolchain-request";
+import { parseTomlSubset } from "../src/toml-subset";
 
 const BENCHMARK_COMMIT = "b".repeat(40);
 const SOURCE_COMMIT = "a".repeat(40);
@@ -37,7 +39,7 @@ function url(input: RequestInfo | URL): string {
   return input instanceof Request ? input.url : input.toString();
 }
 
-function manifest(problem: string, supported: readonly string[] | null): string {
+function manifest(problem: string, supported: readonly string[] | null, extra = ""): string {
   return [
     `id = "${problem}"`,
     'group = "formalization-evaluation"',
@@ -46,20 +48,24 @@ function manifest(problem: string, supported: readonly string[] | null): string 
     "statement_revision = 2",
     ...(supported === null ? [] : [`supported_configurations = ${JSON.stringify(supported)}`]),
     "",
-  ].join("\n");
+  ].join("\n") + extra;
 }
 
 type Benchmark = Readonly<{
   registry: unknown;
   toolchains: Readonly<Record<string, string>>;
-  problems: Readonly<Record<string, Readonly<{ supported_configurations: readonly string[] | null; stub: string }>>>;
+  problems: Readonly<Record<string, Readonly<{
+    supported_configurations: readonly string[] | null;
+    stub: string;
+    manifest_extra?: string;
+  }>>>;
 }>;
 
 function benchmarkFetch(benchmark: Benchmark): ReturnType<typeof vi.fn<typeof fetch>> {
   const files = new Map<string, string>([["supported-toolchains.json", JSON.stringify(benchmark.registry)]]);
   for (const [path, pin] of Object.entries(benchmark.toolchains)) files.set(`${path}/lean-toolchain`, pin);
   for (const [problem, data] of Object.entries(benchmark.problems)) {
-    files.set(`manifests/problems/${problem}.toml`, manifest(problem, data.supported_configurations));
+    files.set(`manifests/problems/${problem}.toml`, manifest(problem, data.supported_configurations, data.manifest_extra));
     files.set(`generated/${problem}/Submission.lean`, data.stub);
   }
   return vi.fn<typeof fetch>(async (input, init) => {
@@ -143,6 +149,8 @@ describe("intake toolchain request mirror", () => {
           toolchainFile: vector.toolchain_file,
           supportedToolchains: vector.supported_toolchains,
         });
+      } else if ("skip_reason" in vector) {
+        expect(result).toEqual({ status: "skipped", reason: vector.skip_reason });
       } else {
         expect(result).toEqual({ status: "checked" });
       }
@@ -192,6 +200,17 @@ describe("intake toolchain request mirror", () => {
     await expect(provider.verifySourceToolchain(REPOSITORY, SOURCE_COMMIT, problem("two_plus_two")))
       .rejects.toMatchObject({ status: 503 });
     expect(source).not.toHaveBeenCalled();
+  });
+});
+
+describe("TOML subset", () => {
+  // tests/test_toolchain_request_vectors.py checks that tomllib reads every
+  // accepted document to the same root values.
+  it("reads exactly the recorded documents and refuses the rest", () => {
+    for (const vector of tomlVectors.cases) {
+      const root = parseTomlSubset(vector.text);
+      expect(root === null ? null : Object.fromEntries(root), JSON.stringify(vector.text)).toEqual(vector.subset_root);
+    }
   });
 });
 
