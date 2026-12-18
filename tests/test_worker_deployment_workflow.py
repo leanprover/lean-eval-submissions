@@ -1133,14 +1133,14 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         }
         for environment, (configuration, base_url) in expected.items():
             with self.subTest(environment=environment):
-                # Production intake and lifecycle APIs are tracked off while
-                # LeanEval is paused, matching the live Worker version.
+                # Production intake is tracked on; the lifecycle APIs stay off
+                # until they are re-enabled separately.
                 expected_lifecycle = "false"
                 expected_maintainers = "[]"
                 self.assertIs(configuration["workers_dev"], True)
                 self.assertIs(configuration["preview_urls"], False)
                 self.assertNotIn("routes", configuration)
-                expected_intake = "false"
+                expected_intake = "true" if environment == "production" else "false"
                 self.assertEqual(
                     configuration["vars"]["INTAKE_ENABLED"], expected_intake
                 )
