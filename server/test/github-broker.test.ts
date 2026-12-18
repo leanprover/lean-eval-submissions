@@ -435,6 +435,22 @@ describe("GitHub App broker", () => {
     expect(upstream.mock.calls.length).toBe(before);
   });
 
+  it("refuses a too-deep file path before obtaining any credential", async () => {
+    const upstream = vi.fn<typeof fetch>();
+    const response = await handleBrokerRequest(
+      brokerRequest(
+        "source",
+        `https://api.github.com/repos/alice/proofs/contents/a/b/c/d/e/f/g/h/lean-toolchain?ref=${COMMIT}`,
+        { expectedCommit: COMMIT },
+      ),
+      environment(),
+      upstream,
+      NOW,
+    );
+    expect(response.status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("refuses a tree that is not the proven commit's root, or is too large, or is malformed", async () => {
     const root = "c".repeat(40);
     const trees = [

@@ -220,12 +220,17 @@ function repositoryFromPath(pathname: string): { repository: string; suffix: str
 // Only the files that select a submission's toolchain, at any depth. Encoded
 // separators or dot segments could address other paths, so they are refused.
 const SOURCE_FILE_NAMES = new Set(["lean-toolchain", "lakefile.toml"]);
+// Matches the Worker's toolchain-request.ts bound; each segment costs one
+// GitHub tree read on the submitter's own installation.
+const MAX_SOURCE_FILE_DEPTH = 8;
+
 
 function sourceFileRead(suffix: string): boolean {
   if (!suffix.startsWith("/contents/")) return false;
   const segments = suffix.slice("/contents/".length).split("/");
   const name = segments.at(-1);
-  return name !== undefined && SOURCE_FILE_NAMES.has(name) && segments.every((segment) => {
+  return name !== undefined && SOURCE_FILE_NAMES.has(name) && segments.length <= MAX_SOURCE_FILE_DEPTH &&
+    segments.every((segment) => {
     if (segment === "" || /%(?:2f|5c|00)/iu.test(segment)) return false;
     let decoded: string;
     try {
@@ -789,9 +794,6 @@ async function gitBlobOid(bytes: Uint8Array): Promise<string> {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Matches the Worker's toolchain-request.ts bound; each segment costs one
-// GitHub tree read on the submitter's own installation.
-const MAX_SOURCE_FILE_DEPTH = 8;
 const MAX_SOURCE_FILE_BYTES = 64 * 1024;
 
 // A file is read only as the regular blob that the proven commit's trees name
@@ -807,7 +809,6 @@ async function proxySourceFile(
 ): Promise<Response> {
   const path = repositoryFromPath(url.pathname).suffix.slice("/contents/".length)
     .split("/").map(decodeURIComponent);
-  if (path.length > MAX_SOURCE_FILE_DEPTH) throw new BrokerError(403, "source file path is too deep");
   let tree = await commitRootTree(request, repository, headers, fetcher);
   if (tree instanceof Response) return tree;
   const init = { method: "GET", headers, redirect: "manual" } as const;
