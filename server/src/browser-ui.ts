@@ -326,12 +326,16 @@ form.addEventListener("submit", async (event) => {
       const fieldByError = {
         problem_not_open_for_submission: "problem_id",
         public_source_cannot_be_withheld: "publication_choice",
+        unsupported_toolchain: "source_commit",
       };
       const field = Object.hasOwn(fieldByError, body.error)
         ? document.querySelector("#" + fieldByError[body.error])
         : null;
       if (field) {
-        field.setCustomValidity(body.error.replaceAll("_", " "));
+        // The toolchain refusal names the file and the toolchains to pin instead.
+        field.setCustomValidity(body.error === "unsupported_toolchain" && typeof body.detail === "string"
+          ? body.detail
+          : body.error.replaceAll("_", " "));
         field.reportValidity();
         field.setCustomValidity("");
       }

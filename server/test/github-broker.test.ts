@@ -335,6 +335,151 @@ describe("GitHub App broker", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  // A fake repository: root tree "c…", directory trees, and blobs by ID.
+  async function sourceRepository() {
+    const encoder = new TextEncoder();
+    const oid = async (text: string) => {
+      const bytes = encoder.encode(text);
+      const header = encoder.encode(`blob ${String(bytes.byteLength)}\0`);
+      const material = new Uint8Array(header.byteLength + bytes.byteLength);
+      material.set(header);
+      material.set(bytes, header.byteLength);
+      return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", material)), (byte) =>
+        byte.toString(16).padStart(2, "0")).join("");
+    };
+    const pin = "leanprover/lean4:v4.37.0\n";
+    const pinSha = await oid(pin);
+    const secret = "private\n";
+    const secretSha = await oid(secret);
+    const root = "c".repeat(40);
+    const sub = "e".repeat(40);
+    const trees: Record<string, unknown[]> = {
+      [root]: [
+        { path: "lean-toolchain", mode: "100644", type: "blob", sha: pinSha },
+        { path: "lakefile.toml", mode: "120000", type: "blob", sha: secretSha },
+        { path: "My Proof", mode: "040000", type: "tree", sha: sub },
+        { path: "private.txt", mode: "100644", type: "blob", sha: secretSha },
+      ],
+      [sub]: [{ path: "lean-toolchain", mode: "100644", type: "blob", sha: pinSha }],
+    };
+    const blobs: Record<string, string> = { [pinSha]: pin, [secretSha]: secret };
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 125 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({ token: "ghs_tree-installation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
+      }
+      if (url === `https://api.github.com/repos/alice/proofs/git/commits/${COMMIT}`) {
+        return Promise.resolve(Response.json({ sha: COMMIT, tree: { sha: root } }));
+      }
+      if (url === `https://api.github.com/repos/alice/proofs/git/trees/${COMMIT}?recursive=1`) {
+        return Promise.resolve(Response.json({ sha: root, tree: [], truncated: false }));
+      }
+      const tree = /\/git\/trees\/([0-9a-f]{40})$/.exec(url)?.[1];
+      if (tree !== undefined && trees[tree] !== undefined) {
+        return Promise.resolve(Response.json({ sha: tree, tree: trees[tree], truncated: false }));
+      }
+      const blob = /\/git\/blobs\/([0-9a-f]{40})$/.exec(url)?.[1];
+      const text = blob === undefined ? undefined : blobs[blob];
+      if (blob !== undefined && text !== undefined) {
+        return Promise.resolve(Response.json({ sha: blob, encoding: "base64", content: btoa(text), size: text.length }));
+      }
+      return Promise.reject(new Error(`unexpected GitHub call: ${url}`));
+    });
+    return { upstream, root, pin, pinSha };
+  }
+
+  it("allows only the proven commit's tree and toolchain files at that commit", async () => {
+    const { upstream, root, pin, pinSha } = await sourceRepository();
+    const read = (authority: "source" | "legacy_source", suffix: string, expectedCommit: string | null) =>
+      handleBrokerRequest(
+        brokerRequest(authority, `https://api.github.com/repos/alice/proofs/${suffix}`, { expectedCommit }),
+        environment(),
+        upstream,
+        NOW,
+      );
+    const tree = await read("source", `git/trees/${COMMIT}?recursive=1`, COMMIT);
+    expect(tree.status).toBe(200);
+    expect(await tree.json()).toEqual({ sha: root, tree: [], truncated: false });
+    for (const path of ["lean-toolchain", "My%20Proof/lean-toolchain"]) {
+      const response = await read("source", `contents/${path}?ref=${COMMIT}`, COMMIT);
+      expect(response.status, path).toBe(200);
+      expect(await response.json()).toEqual({
+        type: "file", path: decodeURIComponent(path), sha: pinSha, size: pin.length, encoding: "base64", content: btoa(pin),
+      });
+    }
+    // A symlink with an allowlisted name does not expose its target.
+    expect((await read("source", `contents/lakefile.toml?ref=${COMMIT}`, COMMIT)).status).toBe(404);
+    expect((await read("source", `contents/missing/lean-toolchain?ref=${COMMIT}`, COMMIT)).status).toBe(404);
+    const before = upstream.mock.calls.length;
+    for (const [authority, suffix, proof, status] of [
+      ["source", `git/trees/${COMMIT}`, COMMIT, 403],
+      ["source", `git/trees/${COMMIT}?recursive=1&page=2`, COMMIT, 403],
+      ["source", `git/trees/${COMMIT}?recursive=1`, null, 403],
+      ["source", `git/trees/${root}?recursive=1`, COMMIT, 403],
+      ["source", `git/blobs/${root}`, root, 403],
+      ["source", "git/trees/main?recursive=1", COMMIT, 403],
+      ["source", `contents/lean-toolchain?ref=${COMMIT}`, null, 403],
+      ["source", `contents/lean-toolchain?ref=main`, COMMIT, 403],
+      ["source", `contents/lean-toolchain`, COMMIT, 403],
+      ["source", `contents/private.txt?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/Submission.lean?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a/b/c/d/e/f/g/h/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["source", `contents/a%2F..%2Fsecret%2Flean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["legacy_source", `git/trees/${COMMIT}?recursive=1`, COMMIT, 403],
+      ["legacy_source", `contents/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+    ] as const) {
+      expect((await read(authority, suffix, proof)).status, `${authority} ${suffix}`).toBe(status);
+    }
+    expect(upstream.mock.calls.length).toBe(before);
+  });
+
+  it("refuses a too-deep file path before obtaining any credential", async () => {
+    const upstream = vi.fn<typeof fetch>();
+    const response = await handleBrokerRequest(
+      brokerRequest(
+        "source",
+        `https://api.github.com/repos/alice/proofs/contents/a/b/c/d/e/f/g/h/lean-toolchain?ref=${COMMIT}`,
+        { expectedCommit: COMMIT },
+      ),
+      environment(),
+      upstream,
+      NOW,
+    );
+    expect(response.status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tree that is not the proven commit's root, or is too large, or is malformed", async () => {
+    const root = "c".repeat(40);
+    const trees = [
+      Response.json({ sha: "e".repeat(40), tree: [], truncated: false }),
+      new Response(`{"sha":"${root}","tree":[${'"x",'.repeat(600_000)}"x"],"truncated":false}`),
+      Response.json({ sha: root, tree: {}, truncated: false }),
+    ];
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 126 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({ token: "ghs_tree-validation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
+      }
+      if (url.includes("/git/commits/")) return Promise.resolve(Response.json({ sha: COMMIT, tree: { sha: root } }));
+      const next = trees.shift();
+      return next === undefined ? Promise.reject(new Error(`unexpected GitHub call: ${url}`)) : Promise.resolve(next);
+    });
+    const statuses = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      statuses.push((await handleBrokerRequest(
+        brokerRequest("source", `https://api.github.com/repos/alice/proofs/git/trees/${COMMIT}?recursive=1`, { expectedCommit: COMMIT }),
+        environment(),
+        upstream,
+        NOW,
+      )).status);
+    }
+    expect(statuses).toEqual([409, 413, 502]);
+  });
+
   it("rejects a dispatch whose tag and workflow commit disagree", async () => {
     const upstream = vi.fn<typeof fetch>();
     const body = JSON.stringify({
@@ -659,6 +804,51 @@ describe("GitHub App broker", () => {
     expect(calls.filter((url) => url.endsWith("/installation"))).toHaveLength(1);
     expect(calls.filter((url) => url.endsWith("/access_tokens"))).toHaveLength(1);
     expect(calls).toHaveLength(5);
+  });
+
+  it("allows the exact-commit toolchain registry, configuration pins, and pristine stubs", async () => {
+    const files = [
+      "supported-toolchains.json",
+      "toolchains/latest/lean-toolchain",
+      "toolchains/v4.36.0/lean-toolchain",
+      "generated/two_plus_two/Submission.lean",
+    ];
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 796 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({
+          token: "ghs_benchmark-toolchain-token",
+          expires_at: new Date(NOW + 3_600_000).toISOString(),
+        }));
+      }
+      const path = new URL(url).pathname.replace("/repos/leanprover/lean-eval/contents/", "");
+      return Promise.resolve(Response.json({ type: "file", path, encoding: "base64", content: "eA==", size: 1 }));
+    });
+    const read = (path: string, ref = COMMIT) => handleBrokerRequest(
+      brokerRequest(
+        "benchmark",
+        `https://api.github.com/repos/leanprover/lean-eval/contents/${path}?ref=${ref}`,
+        { expectedCommit: COMMIT },
+      ),
+      environment(),
+      upstream,
+      NOW,
+    );
+    for (const path of files) expect((await read(path)).status, path).toBe(200);
+    const allowed = upstream.mock.calls.length;
+    for (const path of [
+      "toolchains/latest/lakefile.toml",
+      "toolchains/../lean-toolchain",
+      "toolchains/.hidden/lean-toolchain",
+      "generated/two_plus_two/Solution.lean",
+      "generated/two_plus_two/sub/Submission.lean",
+      "lean-toolchain",
+    ]) {
+      expect((await read(path)).status, path).toBe(403);
+    }
+    expect((await read("supported-toolchains.json", "main")).status).toBe(403);
+    expect(upstream.mock.calls.length).toBe(allowed);
   });
 
   it("fails closed when benchmark authentication is unavailable, without an anonymous fallback", async () => {

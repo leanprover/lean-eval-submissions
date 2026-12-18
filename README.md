@@ -36,17 +36,46 @@ The service verifies both installations and exact-commit access before it
 records or dispatches a submission. This is enforced for browser and headless
 submission clients; it is not a form checkbox or user assertion.
 
-The benchmark supports Lean v4.35.0 and v4.36.0-rc2. A submission requests one
-of its approved configurations through the closest `lean-toolchain` file at or
-above its submitted workspace; a missing file uses the benchmark default. All
-attempted workspaces in one submission must select the same toolchain. Each
+The benchmark's `supported-toolchains.json` lists its approved configurations,
+and a problem manifest may restrict which of them it supports. A submission
+requests one through the closest `lean-toolchain` file at or above its
+submitted workspace; a missing file uses the benchmark default. All attempted
+workspaces in one submission must select the same toolchain. Each
 configuration has its own dependency pins and caches. Problem statements must
-compile under both configurations; their elaborated meanings are not compared.
+compile under every configuration they support; their elaborated meanings are
+not compared.
+
+Intake refuses, with HTTP 422 `unsupported_toolchain`, a source whose attempted
+workspace for the problem requests a toolchain that the current benchmark
+cannot evaluate that problem with. The response names the requesting
+`toolchain_file` and the `supported_toolchains`. The check reads the same
+benchmark files at the commit that resolved the problem and the same source
+files at the submitted commit. It refuses only requests the selection below
+would certainly reject. When it cannot decide exactly (for example, the
+source has a `.gitattributes` file, or a `lakefile.toml` uses TOML beyond the
+subset it reads) or cannot read GitHub within 15 seconds, it admits the
+submission and leaves the decision to evaluation. Each attempt spends one
+token of the submitting GitHub login's attempt budget (30 per minute, counted
+approximately and separately in each Cloudflare location), and a refusal
+spends five.
+
+The Worker variable `SOURCE_TOOLCHAIN_CHECK_MODE` is this check's kill switch.
+`enforce` (the deployed value) refuses as above. `log_only` admits the
+submission and only logs `source_toolchain_check_would_refuse` with the
+requested and supported toolchains; any other value behaves as `log_only` and
+also logs `source_toolchain_check_mode_invalid`. Change it in `wrangler.jsonc`
+for the environment and deploy through the normal workflow. The scheduled
+`Toolchain selector drift` workflow runs the shared request vectors against
+the selector on lean-eval `main`; a failure there means intake and evaluation
+may disagree, and `log_only` is the safe setting until the mirror is updated.
 
 The archive lane freezes this selection against its exact benchmark checkout.
 Evaluation verifies the source metadata, repeats the selection, installs the
 approved configuration, and regenerates the selected pristine workspaces before
 overlaying solver files. Unsupported requests are archived and then rejected.
+This still happens when the benchmark drops a toolchain between intake and
+archive, or for requests intake leaves undecided, such as unapproved
+dependency pins.
 Result verification receipts and archive sidecars retain the selected toolchain and benchmark commit. Historical snapshots
 without the selection helper keep their original single-toolchain behavior.
 

@@ -199,8 +199,9 @@ in workflow artifacts.
 
 Benchmark verification uses a separate Source Reader installation token scoped
 only to `leanprover/lean-eval`, with Contents and Metadata read permission.
-The broker still allows only protected `main`, ancestry comparisons, and pinned
-problem manifests. It does not fall back to anonymous requests, whose shared
+The broker still allows only protected `main`, ancestry comparisons, and, at a
+pinned commit, problem manifests, `supported-toolchains.json`, each
+`toolchains/*/lean-toolchain`, and each `generated/*/Submission.lean` stub. It does not fall back to anonymous requests, whose shared
 IP-based GitHub quota can block otherwise valid submissions. Before deploying
 this path, ensure the Source Reader App's `leanprover` installation includes
 `lean-eval`; no new App permission or Worker secret is needed.
@@ -215,7 +216,15 @@ Reader and legacy workflow reader. Before State acceptance or workflow
 dispatch, both must verify the same repository identity, visibility, and exact
 40-character commit object. The legacy broker authority permits only repository
 metadata and that exact commit-object read; it cannot dispatch, read tags, or
-reach another GitHub API origin.
+reach another GitHub API origin. For the intake toolchain check, the Source Reader
+authority may also read two things at the proven commit. The first is that
+commit's recursive tree: the broker reads the commit itself, requires the
+returned tree to be its root tree, and refuses (413) a tree response over
+2 MiB. The second is files named `lean-toolchain` or `lakefile.toml`, requested by
+path with `ref` equal to the commit: the broker walks that commit's trees
+itself, serves only a regular blob at that exact path (never a symlink target),
+checks the bytes against the blob ID, and caps each at 64 KiB. Encoded separators and dot
+segments are refused, and the legacy authority has neither read.
 The broker pins all three reviewed identities: Source Reader App ID `4666604`,
 legacy workflow-reader client ID `Iv23liLATwL7VxAK37uX`, and Dispatcher App ID
 `4666633`. A well-formed but different App credential fails closed.

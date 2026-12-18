@@ -84,8 +84,10 @@ import {
   GitHubProvider,
   GitHubProviderError,
   type GitHubIdentity,
+  type IntakeProblem,
 } from "./github-provider";
 import { githubBrokerFetch } from "./github-broker-client";
+import { UnsupportedToolchainError, type ToolchainCheck } from "./toolchain-request";
 import { intakeClaim, type IntakeClaim } from "./intake-index";
 import { intakeEnablement, type IntakeEnablement } from "./intake-enablement";
 import { addCalendarMonths } from "./release-policy";
@@ -167,6 +169,7 @@ export type RuntimeEnv = Omit<
   | "MODEL_IDENTITY_STATE_CONTRACT_COMMIT"
   | "RELEASE_OPT_IN_API_ENABLED"
   | "RELEASE_OPT_OUT_API_ENABLED"
+  | "SOURCE_TOOLCHAIN_CHECK_MODE"
   | "STATE_APP_ID"
   | "STATE_APP_PRIVATE_KEY"
   | "STATE_REPOSITORY"
@@ -211,6 +214,7 @@ export type RuntimeEnv = Omit<
     MODEL_IDENTITY_MAINTAINERS?: string;
     MODEL_IDENTITY_STATE_CONTRACT_COMMIT?: string;
     RELEASE_OPT_IN_API_ENABLED?: string;
+    SOURCE_TOOLCHAIN_CHECK_MODE?: string;
     RELEASE_OPT_OUT_API_ENABLED?: string;
     STATE_APP_ID?: string;
     STATE_APP_PRIVATE_KEY?: string;
@@ -1203,6 +1207,84 @@ async function reconcileDispatch(
   return (await ledger.updateDispatch(succeeded, view.dispatch.attempts, null)).view;
 }
 
+// Refuse, before any State write, a source whose problem workspace requests a
+// toolchain the benchmark cannot evaluate. The archive and evaluation lanes
+// keep the authoritative selection, so a check that cannot complete (or cannot
+// decide exactly) logs why and admits the submission instead of failing intake.
+// SOURCE_TOOLCHAIN_CHECK_MODE=log_only is the kill switch: a refusal is then
+// only logged as source_toolchain_check_would_refuse.
+async function verifySourceToolchain(
+  env: RuntimeEnv,
+  github: GitHubProvider,
+  repository: string,
+  sourceCommit: string,
+  problem: IntakeProblem,
+): Promise<void> {
+  let check: ToolchainCheck;
+  try {
+    check = await github.verifySourceToolchain(repository, sourceCommit, problem);
+  } catch (error) {
+    if (error instanceof UnsupportedToolchainError) {
+      if (sourceToolchainCheckEnforced(env)) throw error;
+      console.warn(JSON.stringify({
+        event: "source_toolchain_check_would_refuse",
+        requested_toolchain: error.requestedToolchain,
+        supported_toolchains: error.supportedToolchains,
+      }));
+      return;
+    }
+    check = {
+      status: "skipped",
+      reason: error instanceof GitHubProviderError
+        ? `provider_${String(error.status)}`
+        : error instanceof Error && error.name === "TimeoutError" ? "deadline" : "check_failed",
+    };
+  }
+  if (check.status === "skipped") {
+    console.warn(JSON.stringify({ event: "source_toolchain_check_skipped", reason: check.reason }));
+  }
+}
+
+function sourceToolchainCheckEnforced(env: RuntimeEnv): boolean {
+  const mode = env.SOURCE_TOOLCHAIN_CHECK_MODE ?? "enforce";
+  if (mode === "enforce") return true;
+  if (mode !== "log_only") {
+    console.warn(JSON.stringify({ event: "source_toolchain_check_mode_invalid" }));
+  }
+  return false;
+}
+
+// Every submission attempt spends one token of its verified login's budget
+// before any GitHub read, whatever credential or client it arrives with, and a
+// refusal spends more. A refused attempt writes no State, so without this one
+// login could repeat refusals and drain the shared benchmark credential.
+const REFUSAL_RATE_COST = 5;
+
+async function chargeSubmissionAttempt(
+  env: RuntimeEnv,
+  dependencies: ApiDependencies,
+  login: string,
+  cost: number,
+): Promise<boolean> {
+  const key = `submission-attempt:${login}`;
+  let allowed = true;
+  try {
+    for (let spent = 0; spent < cost; spent += 1) {
+      const result = dependencies.rateLimit === undefined
+        ? await env.API_RATE_LIMITER.limit({ key })
+        : await dependencies.rateLimit(key);
+      allowed &&= result.success;
+    }
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "api_rate_limit_failed_closed",
+      error_name: error instanceof Error ? error.name : "unknown",
+    }));
+    return false;
+  }
+  return allowed;
+}
+
 async function acceptSubmission(
   env: RuntimeEnv,
   dependencies: ApiDependencies,
@@ -1213,6 +1295,9 @@ async function acceptSubmission(
 ): Promise<Response> {
   requireDispatchConfiguration(env, dependencies);
   if (grant.login !== identity.login) throw new AuthError("authenticated identity does not match grant");
+  if (!(await chargeSubmissionAttempt(env, dependencies, identity.login, 1))) {
+    return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+  }
   const github = provider(env, dependencies);
   const [repository, problem] = await Promise.all([
     submissionStage(
@@ -1225,6 +1310,15 @@ async function acceptSubmission(
     ),
   ]);
   assertSourcePolicy(input.publication_choice, repository.private);
+  try {
+    await submissionStage(
+      "source_toolchain_verification",
+      () => verifySourceToolchain(env, github, repository.fullName, input.source_commit, problem),
+    );
+  } catch (error) {
+    await chargeSubmissionAttempt(env, dependencies, identity.login, REFUSAL_RATE_COST - 1);
+    throw error;
+  }
   const acceptedInput: SubmissionInput = {
     problem_id: problem.problemId,
     problem_group: problem.problemGroup,
@@ -2675,7 +2769,7 @@ async function apiRequest(request: Request, env: RuntimeEnv, dependencies: ApiDe
 function diagnosticResponse(
   error: unknown,
   stage: string | undefined,
-  body: { error: string },
+  body: Readonly<{ error: string } & Record<string, unknown>>,
   status: number,
 ): Response {
   const requestId = crypto.randomUUID();
@@ -2703,7 +2797,7 @@ function diagnosticResponse(
 function errorResponse(failure: unknown): Response {
   const stage = failure instanceof SubmissionStageError ? failure.stage : undefined;
   const error = failure instanceof SubmissionStageError ? failure.originalError : failure;
-  const respond = (body: { error: string; detail?: string }, status: number): Response =>
+  const respond = (body: Readonly<{ error: string } & Record<string, unknown>>, status: number): Response =>
     stage === undefined ? json(body, status) : diagnosticResponse(error, stage, body, status);
   if (error instanceof ApiDecodeError) {
     if (error.message === "public_source_cannot_be_withheld") {
@@ -2712,6 +2806,17 @@ function errorResponse(failure: unknown): Response {
     return respond({ error: "invalid_request", detail: error.message }, 400);
   }
   if (error instanceof AuthError) return respond({ error: "authentication_failed" }, 401);
+  if (error instanceof UnsupportedToolchainError) {
+    return respond({
+      error: "unsupported_toolchain",
+      detail: `${error.toolchainFile} requests ${error.requestedToolchain || "an empty toolchain"}, ` +
+        "which the benchmark cannot evaluate this problem with; " +
+        `pin one of: ${error.supportedToolchains.join(", ")}`,
+      requested_toolchain: error.requestedToolchain,
+      toolchain_file: error.toolchainFile,
+      supported_toolchains: error.supportedToolchains,
+    }, 422);
+  }
   if (error instanceof StateUpdateOutcomeUnknownError) {
     return respond({ error: "state_unavailable" }, 503);
   }

@@ -248,6 +248,60 @@ describe("browser intake page", () => {
     expect(elements.get("#submit-label")?.textContent).toBe("Submit exact commit");
     expect(stored.has("lean-eval-pending-submission")).toBe(true);
   });
+
+  it("explains an unsupported toolchain on the source commit field", async () => {
+    const script = await browserScript().text();
+    const validity: string[] = [];
+    const sourceCommit = {
+      ...fakeElement("a".repeat(40)),
+      setCustomValidity: (message: string) => validity.push(message),
+    };
+    const elements = new Map<string, unknown>([
+      ["#submission-form", fakeElement()],
+      ["#result", fakeElement()],
+      ["#auth-status", fakeElement()],
+      ["#oauth-sign-in", fakeElement()],
+      ["#submit-button", fakeElement()],
+      ["#submit-label", fakeElement("Submit exact commit")],
+      ["#problem_id", fakeElement("two_plus_two")],
+      ["#declared_model", fakeElement("Browser smoke")],
+      ["#source_repository", fakeElement("example/private")],
+      ["#source_commit", sourceCommit],
+      ["#publication_choice", fakeElement("scheduled")],
+      ["#production_metadata", fakeElement("{}")],
+      ["#terms_accepted", { ...fakeElement(), checked: true }],
+    ]);
+    const detail = "lean-toolchain requests leanprover/lean4:v4.35.0, which the benchmark cannot evaluate " +
+      "this problem with; pin one of: leanprover/lean4:v4.37.0";
+    const fetchMock = vi.fn((input: string) => Promise.resolve(
+      input.endsWith("/submission-grants")
+        ? Response.json({ grant: "signed-grant" }, { status: 201 })
+        : Response.json({
+          error: "unsupported_toolchain",
+          detail,
+          requested_toolchain: "leanprover/lean4:v4.35.0",
+          toolchain_file: "lean-toolchain",
+          supported_toolchains: ["leanprover/lean4:v4.37.0"],
+        }, { status: 422 }),
+    ));
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const run = new Function("document", "sessionStorage", "location", "history", "fetch", script);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
+    run(
+      { querySelector: (selector: string) => elements.get(selector) ?? null },
+      fakeSessionStorage().storage,
+      { href: "https://submit.test/", search: "" },
+      { replaceState: vi.fn() },
+      fetchMock,
+    );
+
+    const form = elements.get("#submission-form") as ReturnType<typeof fakeElement>;
+    await form.listeners.get("submit")?.({ preventDefault: vi.fn() });
+    expect(validity).toEqual([detail, ""]);
+    const result = elements.get("#result") as ReturnType<typeof fakeElement>;
+    expect(result.textContent).toContain('"supported_toolchains": [');
+    expect(result.textContent).toContain("Submission was rejected with HTTP 422");
+  });
 });
 
 describe("browser release page", () => {

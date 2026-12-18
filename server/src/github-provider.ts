@@ -11,6 +11,24 @@ import {
   type ComparatorEvidence,
   type ProblemGroup,
 } from "./result-amendment";
+import {
+  decodeSourceTree,
+  decodeToolchainPin,
+  decodeToolchainRegistry,
+  isRegularBlob,
+  lakefileNamesProblem,
+  MAX_LAKEFILE_BYTES,
+  MAX_SOURCE_BLOB_READS,
+  MAX_SOURCE_FILE_DEPTH,
+  MAX_TOOLCHAIN_FILE_BYTES,
+  problemSupportRoles,
+  problemToolchains,
+  UnsupportedToolchainError,
+  workspaceCandidates,
+  type SourceTreeEntry,
+  type ToolchainCheck,
+  type WorkspaceCandidate,
+} from "./toolchain-request";
 
 const API = "https://api.github.com";
 const OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -31,6 +49,45 @@ const BENCHMARK_REPOSITORY = "leanprover/lean-eval";
 const MAX_MANIFEST_BYTES = 64 * 1024;
 // GitHub caps an unpaginated compare at 250 commits. Reject a truncated proof.
 const GITHUB_COMPARE_DEFAULT_COMMIT_LIMIT = 250;
+// The broker refuses larger trees with 413; the intake check then skips.
+const MAX_SOURCE_TREE_BYTES = 2 * 1024 * 1024;
+const SOURCE_TOOLCHAIN_CHECK_DEADLINE_MS = 15_000;
+const MAX_BENCHMARK_FILE_CACHE_ENTRIES = 128;
+const BENCHMARK_FILE_CACHE = new Map<string, Readonly<{ bytes: Uint8Array; sha: string }>>();
+
+/** Forget cached benchmark file reads. Exposed for tests. */
+export function clearBenchmarkFileCache(): void {
+  BENCHMARK_FILE_CACHE.clear();
+}
+
+async function boundedBody(response: Response, maxBytes: number, label: string): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) {
+    await response.body?.cancel();
+    throw new GitHubProviderError(413, `${label} was too large`);
+  }
+  if (response.body === null) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const item: ReadableStreamReadResult<Uint8Array> = await reader.read();
+    if (item.done) break;
+    total += item.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new GitHubProviderError(413, `${label} was too large`);
+    }
+    chunks.push(item.value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
 export type ResultsProtectedBranch = "main" | "staging-results";
 
 export type ProblemRepairComparatorRequest = Readonly<{
@@ -1067,6 +1124,202 @@ export class GitHubProvider {
     const accepted = visible && (status === "draft" || status === "active");
     if (!accepted) throw new GitHubProviderError(409, "problem_not_open_for_submission");
     return problem;
+  }
+
+  async #readBenchmarkFile(
+    benchmarkCommit: string,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes: Uint8Array; sha: string }> {
+    const key = `${benchmarkCommit}:${path}`;
+    const cached = BENCHMARK_FILE_CACHE.get(key);
+    if (cached !== undefined) return cached;
+    if (!this.#benchmarkFetcher) {
+      throw new GitHubProviderError(503, "benchmark verification authority is not configured");
+    }
+    const query = new URLSearchParams({ ref: benchmarkCommit });
+    const headers = providerHeaders();
+    headers.set("x-lean-eval-expected-commit", benchmarkCommit);
+    const response = await this.#benchmarkFetcher(
+      `${API}/repos/${BENCHMARK_REPOSITORY}/contents/${path}?${query.toString()}`,
+      { headers, redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) },
+    );
+    const data = await jsonResponse(response, "benchmark toolchain contents response");
+    const bytes = inlineContentBytes(data, path, MAX_MANIFEST_BYTES, "benchmark toolchain contents");
+    const file = { bytes, sha: await gitBlobOid(bytes) };
+    // Content at an exact commit never changes, so repeated attempts against the
+    // same benchmark commit do not spend the shared benchmark token again.
+    if (BENCHMARK_FILE_CACHE.size >= MAX_BENCHMARK_FILE_CACHE_ENTRIES) {
+      const oldest = BENCHMARK_FILE_CACHE.keys().next().value;
+      if (oldest !== undefined) BENCHMARK_FILE_CACHE.delete(oldest);
+    }
+    BENCHMARK_FILE_CACHE.set(key, file);
+    return file;
+  }
+
+  #sourceFetcher(): { fetcher: ProviderFetch; token: string | undefined } {
+    const fetcher = this.#verificationFetcher ?? (this.#verificationToken ? this.#fetcher : undefined);
+    if (fetcher === undefined) {
+      throw new GitHubProviderError(503, "source verification credential is not configured");
+    }
+    return { fetcher, token: this.#verificationFetcher ? undefined : this.#verificationToken };
+  }
+
+  async #readSourceTree(repository: string, commit: string, signal: AbortSignal): Promise<unknown> {
+    const { fetcher, token } = this.#sourceFetcher();
+    const headers = providerHeaders(token);
+    headers.set("x-lean-eval-expected-commit", commit);
+    const response = await fetcher(`${API}/repos/${repository}/git/trees/${commit}?recursive=1`, {
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    });
+    if (!response.ok) throw await error(response, "source tree response");
+    const bytes = await boundedBody(response, MAX_SOURCE_TREE_BYTES, "source tree response");
+    try {
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes)) as unknown;
+    } catch {
+      throw new GitHubProviderError(502, "source tree response was not valid JSON");
+    }
+  }
+
+  // Files are read by path at the exact source commit, and must be the very
+  // blob the tree named.
+  async #readSourceFile(
+    repository: string,
+    commit: string,
+    entry: SourceTreeEntry,
+    maxBytes: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const { fetcher, token } = this.#sourceFetcher();
+    const headers = providerHeaders(token);
+    headers.set("x-lean-eval-expected-commit", commit);
+    const path = entry.path.split("/").map(encodeURIComponent).join("/");
+    const query = new URLSearchParams({ ref: commit });
+    const response = await fetcher(`${API}/repos/${repository}/contents/${path}?${query.toString()}`, {
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    });
+    const data = await jsonResponse(response, "source file response");
+    if (
+      data.type !== "file" ||
+      data.path !== entry.path ||
+      data.sha !== entry.sha ||
+      data.encoding !== "base64" ||
+      typeof data.content !== "string" ||
+      typeof data.size !== "number" ||
+      !Number.isSafeInteger(data.size) ||
+      data.size < 0 ||
+      data.size > maxBytes
+    ) {
+      throw new GitHubProviderError(502, "source file response fields were invalid");
+    }
+    let bytes: Uint8Array;
+    try {
+      const binary = atob(data.content.replaceAll(/\s/g, ""));
+      bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    } catch {
+      throw new GitHubProviderError(502, "source file was not valid base64");
+    }
+    if (bytes.byteLength !== data.size || await gitBlobOid(bytes) !== entry.sha) {
+      throw new GitHubProviderError(502, "source file identity was invalid");
+    }
+    return bytes;
+  }
+
+  /**
+   * Refuse a source whose attempted problem workspace requests a Lean
+   * toolchain the benchmark cannot evaluate this problem with. The benchmark's
+   * select_submission_toolchain.py stays authoritative: this reads the same
+   * benchmark files at the same commit that resolved the problem, rejects only
+   * requests it would certainly reject, and skips (accepting the submission)
+   * whenever it cannot decide exactly. See toolchain-request.ts.
+   */
+  async verifySourceToolchain(
+    repository: string,
+    sourceCommit: string,
+    problem: IntakeProblem,
+    deadline: AbortSignal = AbortSignal.timeout(SOURCE_TOOLCHAIN_CHECK_DEADLINE_MS),
+  ): Promise<ToolchainCheck> {
+    const skipped = (reason: string): ToolchainCheck => ({ status: "skipped", reason });
+    if (!COMMIT.test(sourceCommit) || !COMMIT.test(problem.benchmarkCommit)) return skipped("invalid_commit");
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+    // The source comes first: most submissions pin nothing for an attempted
+    // workspace, and then no shared benchmark read is needed at all.
+    const tree = decodeSourceTree(await this.#readSourceTree(repository, sourceCommit, deadline));
+    if (tree === null) return skipped("source_tree_incomplete");
+    // Checkout attributes (encodings, filters, ident) can make the archived
+    // files differ from their blobs, so the mirror cannot decide exactly.
+    if (tree.some((entry) => entry.path === ".gitattributes" || entry.path.endsWith("/.gitattributes"))) {
+      return skipped("source_gitattributes");
+    }
+    const readable = (entry: SourceTreeEntry, maxBytes: number): boolean =>
+      isRegularBlob(entry) && entry.size !== null && entry.size <= maxBytes &&
+      entry.path.split("/").length <= MAX_SOURCE_FILE_DEPTH;
+    const pinned = (candidate: WorkspaceCandidate): candidate is WorkspaceCandidate & { pin: SourceTreeEntry } =>
+      candidate.pin !== null && readable(candidate.pin, MAX_TOOLCHAIN_FILE_BYTES);
+    if (!workspaceCandidates(tree, null).some(pinned)) return { status: "checked" };
+
+    const commit = problem.benchmarkCommit;
+    const [registryFile, manifestFile, stubFile] = await Promise.all([
+      this.#readBenchmarkFile(commit, "supported-toolchains.json", deadline),
+      this.#readBenchmarkFile(commit, `manifests/problems/${problem.problemId}.toml`, deadline),
+      this.#readBenchmarkFile(commit, `generated/${problem.problemId}/Submission.lean`, deadline),
+    ]);
+    const registry = decodeToolchainRegistry(decoder.decode(registryFile.bytes));
+    if (registry === null) return skipped("benchmark_registry_undecidable");
+    const toolchainByConfiguration = new Map<string, string>();
+    const configurationPins = await Promise.all([...registry.configurations].map(async ([name, path]) => {
+      const file = await this.#readBenchmarkFile(commit, `${path}/lean-toolchain`, deadline);
+      return [name, decodeToolchainPin(file.bytes)] as const;
+    }));
+    for (const [name, toolchain] of configurationPins) {
+      if (toolchain === null) return skipped("benchmark_toolchain_undecidable");
+      toolchainByConfiguration.set(name, toolchain);
+    }
+    const supported = problemToolchains(
+      registry,
+      toolchainByConfiguration,
+      problemSupportRoles(decoder.decode(manifestFile.bytes)),
+    );
+    if (supported.length === 0) return skipped("benchmark_problem_has_no_toolchain");
+
+    const candidates = workspaceCandidates(tree, stubFile.sha).filter(pinned);
+    const pinEntries = new Map(candidates.map((candidate) => [candidate.pin.sha, candidate.pin]));
+    if (pinEntries.size > MAX_SOURCE_BLOB_READS) return skipped("source_workspaces_exceed_bound");
+    const pins = new Map(await Promise.all([...pinEntries.values()].map(async (entry) => [
+      entry.sha,
+      decodeToolchainPin(await this.#readSourceFile(repository, sourceCommit, entry, MAX_TOOLCHAIN_FILE_BYTES, deadline)),
+    ] as const)));
+    const offending = candidates.flatMap((candidate) => {
+      const requested = pins.get(candidate.pin.sha) ?? null;
+      const lakefile = candidate.lakefile;
+      return requested === null || supported.includes(requested) || !readable(lakefile, MAX_LAKEFILE_BYTES)
+        ? []
+        : [{ candidate, requested }];
+    });
+    if (pinEntries.size + offending.length > MAX_SOURCE_BLOB_READS) return skipped("source_workspaces_exceed_bound");
+    const named = await Promise.all(offending.map(async ({ candidate, requested }) => {
+      const bytes = await this.#readSourceFile(
+        repository, sourceCommit, candidate.lakefile, MAX_LAKEFILE_BYTES, deadline,
+      );
+      let text: string;
+      try {
+        text = decoder.decode(bytes);
+      } catch (caught) {
+        if (caught instanceof TypeError) return null;
+        throw caught;
+      }
+      return lakefileNamesProblem(text, problem.problemId) ? { pin: candidate.pin, requested } : null;
+    }));
+    const refusal = named.find((item) => item !== null) ?? null;
+    if (refusal !== null) {
+      throw new UnsupportedToolchainError(refusal.requested, refusal.pin.path, supported);
+    }
+    return { status: "checked" };
   }
 
   async verifyProblemRepairComparator(
