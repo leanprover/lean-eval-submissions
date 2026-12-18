@@ -14,8 +14,12 @@ REPO = "leanprover/lean-eval-submissions"
 BOT = {"login": alert.BOT_LOGIN}
 
 
-def run(run_id: int, conclusion: str, started: str, attempt: int = 1) -> dict:
-    return {"id": run_id, "run_attempt": attempt, "conclusion": conclusion, "run_started_at": started}
+def run(run_id: int, conclusion: str, started: str, attempt: int = 1, **extra: str) -> dict:
+    return {"id": run_id, "run_attempt": attempt, "conclusion": conclusion, "run_started_at": started, **extra}
+
+
+def drift_run(run_id: int, conclusion: str, started: str, event: str = "schedule", branch: str = "main") -> dict:
+    return run(run_id, conclusion, started, event=event, head_branch=branch)
 
 
 def issue(number: int, body: str, login: str = alert.BOT_LOGIN, title: str = alert.ISSUE_TITLE) -> dict:
@@ -141,10 +145,56 @@ class AlertDispatchLaneTests(unittest.TestCase):
             self.assertEqual(alert.reconcile(REPO, "@kim-em"), "latest_cancelled")
         self.assertFalse([c for c in fake.calls if c[0] == "issue"])
 
+    def test_toolchain_drift_lane_opens_its_own_incident_from_main_runs_only(self) -> None:
+        lane = alert.TOOLCHAIN_DRIFT
+        # A failing pull request run, or a run on another branch, is not a drift signal.
+        fake = FakeGh([drift_run(5, "failure", "2026-12-18T05:00:00Z", event="pull_request"),
+                       drift_run(4, "failure", "2026-12-18T04:00:00Z", event="workflow_dispatch", branch="topic"),
+                       drift_run(3, "success", "2026-12-18T03:00:00Z")],
+                      issues=[issue(9, alert.ISSUE_MARKER)])
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em", lane), "healthy")
+        listing = next(c for c in fake.calls if "/actions/workflows/" in c[-1])[-1]
+        self.assertIn("/workflows/toolchain-selector-drift.yml/runs?branch=main&", listing)
+        # The dispatch-lane incident is not this lane's to close.
+        self.assertFalse([c for c in fake.calls if c[0] == "issue"])
+
+        fake = FakeGh([drift_run(7, "failure", "2026-12-18T07:00:00Z", event="workflow_dispatch"),
+                       drift_run(6, "failure", "2026-12-18T06:00:00Z"),
+                       drift_run(3, "success", "2026-12-18T03:00:00Z")],
+                      issues=[issue(9, alert.ISSUE_MARKER)])
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em", lane), "opened")
+        create = next(c for c in fake.calls if c[:2] == ["issue", "create"])
+        self.assertEqual(create[create.index("--title") + 1], lane.title)
+        body = fake.created_body()
+        self.assertTrue(body.startswith(lane.marker))
+        self.assertIn("SOURCE_TOOLCHAIN_CHECK_MODE", body)
+        self.assertIn(alert.run_marker(7, 1, lane), body)
+        self.assertIn(alert.run_marker(6, 1, lane), body)
+        self.assertNotIn("dispatch-lane-run", body)
+
+    def test_toolchain_drift_lane_records_and_recovers_with_its_own_markers(self) -> None:
+        lane = alert.TOOLCHAIN_DRIFT
+        existing = issue(11, f"{lane.marker}\nFailed runs:\n{alert.run_marker(6, 1, lane)}\n- x", title=lane.title)
+        # A dispatch-lane marker with the same run id does not count as recorded here.
+        fake = FakeGh([drift_run(7, "failure", "2026-12-18T07:00:00Z"), drift_run(6, "failure", "2026-12-18T06:00:00Z")],
+                      [existing], comments={11: [{"user": BOT, "body": alert.run_marker(7, 1)}]})
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em", lane), "recorded_1")
+        fake = FakeGh([drift_run(8, "success", "2026-12-18T08:00:00Z")], [existing])
+        with mock.patch.object(alert, "gh", fake):
+            self.assertEqual(alert.reconcile(REPO, "@kim-em", lane), "closed")
+        close = next(c for c in fake.calls if c[:2] == ["issue", "close"])
+        self.assertEqual(close[2], "11")
+        self.assertIn(alert.run_marker(8, 1, lane), close[close.index("--comment") + 1])
+
     def test_main_validates_the_repository(self) -> None:
         self.assertEqual(alert.main(["--repository", "not a repo"]), 2)
         with mock.patch.object(alert, "gh", FakeGh([])):
             self.assertEqual(alert.main(["--repository", REPO]), 0)
+        with mock.patch.object(alert, "gh", FakeGh([])):
+            self.assertEqual(alert.main(["--repository", REPO, "--lane", "toolchain-drift"]), 0)
 
 
 if __name__ == "__main__":

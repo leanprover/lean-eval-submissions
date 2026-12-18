@@ -68,6 +68,9 @@ for the environment and deploy through the normal workflow. The scheduled
 `Toolchain selector drift` workflow runs the shared request vectors against
 the selector on lean-eval `main`; a failure there means intake and evaluation
 may disagree, and `log_only` is the safe setting until the mirror is updated.
+A failed scheduled or manual run on `main` opens the
+`[monitor] LeanEval toolchain selector drift` issue, which closes itself when
+a later run passes.
 
 The archive lane freezes this selection against its exact benchmark checkout.
 Evaluation verifies the source metadata, repeats the selection, installs the
