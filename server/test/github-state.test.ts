@@ -22,8 +22,14 @@ import type {
   WritableSubmissionLifecycleEvent,
   WritableStateEvent,
 } from "../src/state-event";
-import { validateStateEvent } from "../src/state-event";
-import type { SubmissionView } from "../src/submission-view";
+import { intakeClaim, intakeOwner, intakeOwnerPath } from "../src/intake-index";
+import { newEventId, validateStateEvent } from "../src/state-event";
+import {
+  type DispatchOutbox,
+  dispatchOutboxPath,
+  type SubmissionView,
+  submissionViewPath,
+} from "../src/submission-view";
 import {
   backfilledOverlay,
   claimedGuard,
@@ -2613,6 +2619,140 @@ describe("atomic Git State append", () => {
       `events/01/${ARCHIVE_EVENT.event_id}.json`,
       `views/submissions/01/${SUBMISSION_ID}.json`,
     ]);
+  });
+
+  it("reads only possibly active owner-index submissions when accepting with an intake claim", async () => {
+    const acceptedAt = Date.parse("2026-08-20T12:00:00.000Z");
+    const hour = 60 * 60 * 1000;
+    const id = (milliseconds: number, fill: number) => newEventId(milliseconds, new Uint8Array(16).fill(fill));
+    const staleIds = [id(acceptedAt - 26 * hour, 1), id(acceptedAt - 10 * 24 * hour, 2)];
+    const activeId = id(acceptedAt - 2 * hour, 3);
+    const activeMetadataId = id(acceptedAt - 2 * hour + 1, 4);
+    const activeReceived: StateEvent = {
+      ...RECEIVED,
+      event_id: activeId,
+      subject_id: activeId,
+      occurred_at: new Date(acceptedAt - 2 * hour).toISOString(),
+    };
+    const activeMetadata: StateEvent = {
+      ...METADATA,
+      event_id: activeMetadataId,
+      subject_id: activeId,
+      causation_event_id: activeId,
+      occurred_at: new Date(acceptedAt - 2 * hour + 1).toISOString(),
+    };
+    const activeView: SubmissionView = {
+      ...VIEW,
+      submission_id: activeId,
+      received_event_id: activeId,
+      mutation_event_id: activeMetadataId,
+      metadata_event_id: activeMetadataId,
+      accepted_at: new Date(acceptedAt - 2 * hour).toISOString(),
+    };
+
+    const submissionId = id(acceptedAt - 1000, 5);
+    const metadataId = id(acceptedAt + 2, 6);
+    const acceptedAtText = new Date(acceptedAt).toISOString();
+    const events: WritableStateEvent[] = [
+      {
+        ...CANARY_EVIDENCE,
+        event_id: id(acceptedAt, 7),
+        subject_id: id(acceptedAt, 7),
+        occurred_at: acceptedAtText,
+        payload: { ...CANARY_EVIDENCE.payload, expires_at: new Date(acceptedAt + 10 * 60 * 1000).toISOString() },
+      },
+      {
+        ...RECEIVED,
+        event_id: submissionId,
+        subject_id: submissionId,
+        occurred_at: new Date(acceptedAt + 1).toISOString(),
+      },
+      {
+        ...METADATA,
+        event_id: metadataId,
+        subject_id: submissionId,
+        causation_event_id: submissionId,
+        occurred_at: new Date(acceptedAt + 2).toISOString(),
+      },
+      {
+        schema_version: 1,
+        event_id: id(acceptedAt + 3, 8),
+        event_type: "submission.terms_accepted",
+        occurred_at: new Date(acceptedAt + 3).toISOString(),
+        subject_id: submissionId,
+        causation_event_id: metadataId,
+        actor: { kind: "github", login: "alice" },
+        payload: { terms_version: "lean-eval-intake-terms-v1" },
+      },
+    ] as WritableStateEvent[];
+    const view: SubmissionView = {
+      ...VIEW,
+      schema_version: 2,
+      submission_id: submissionId,
+      received_event_id: submissionId,
+      mutation_event_id: metadataId,
+      metadata_event_id: metadataId,
+      accepted_at: acceptedAtText,
+      result_event_id: null,
+      dispatch: {
+        status: "pending",
+        attempts: 0,
+        requested_at: acceptedAtText,
+        updated_at: acceptedAtText,
+        workflow_ref: VIEW.dispatch.workflow_ref,
+        last_error_code: null,
+      },
+    };
+    const dispatch: DispatchOutbox = {
+      schema_version: 1,
+      submission_id: submissionId,
+      owner_login: "alice",
+      submission: view.submission,
+      attempts: 0,
+      next_attempt_at: acceptedAtText,
+      workflow_ref: view.dispatch.workflow_ref,
+    };
+    const claim = await intakeClaim("alice", view.submission, submissionId);
+    const owner = await intakeOwner("alice", [...staleIds, activeId]);
+    const ownerPath = intakeOwnerPath(owner.owner_id);
+    const { fetcher, treeBodies } = modelWriterFetcher({
+      [ownerPath]: owner,
+      [submissionViewPath(activeId)]: activeView,
+      [eventPath(activeId)]: activeReceived,
+      [eventPath(activeMetadataId)]: activeMetadata,
+    });
+
+    await expect(repository(fetcher).acceptSubmission(events, view, dispatch, claim)).resolves.toEqual({
+      commit: NEW_COMMIT,
+      created: true,
+      status: "accepted",
+      view,
+    });
+
+    const contentPaths = fetcher.mock.calls.map((call) => {
+      const url = new URL(fetchUrl(call[0]));
+      return decodeURI(url.pathname);
+    });
+    expect(contentPaths.some((path) => path.endsWith(`/contents/${submissionViewPath(activeId)}`))).toBe(true);
+    for (const staleId of staleIds) {
+      expect(contentPaths.some((path) => path.includes(staleId))).toBe(false);
+    }
+    expect(treeBodies).toHaveLength(1);
+    const written = treeBodies[0] as { tree: { path: string; content: string }[] };
+    expect(written.tree.map((entry) => entry.path)).toEqual([
+      ...events.map((event) => eventPath(event.event_id)),
+      submissionViewPath(submissionId),
+      dispatchOutboxPath(submissionId),
+      `views/intake-claims/${claim.claim_id.slice(4, 6)}/${claim.claim_id}.json`,
+      ownerPath,
+    ]);
+    const ownerEntry = written.tree.find((entry) => entry.path === ownerPath);
+    expect(JSON.parse(ownerEntry?.content ?? "null")).toEqual({
+      schema_version: 1,
+      owner_id: owner.owner_id,
+      owner_login: "alice",
+      submission_ids: [activeId, submissionId].sort(),
+    });
   });
 
   it("atomically records a result, release schedule, and submission view", async () => {
