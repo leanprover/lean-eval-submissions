@@ -50,7 +50,7 @@ class CloudflareHealthMonitorTests(unittest.TestCase):
         self.assertEqual(
             report["observations"]["production"]["capabilities"],
             {
-                "intake_enabled": False,
+                "intake_enabled": True,
                 "legacy_result_owner_api_enabled": False,
                 "model_identity_consolidation_api_enabled": False,
                 "model_identity_maintainer_api_enabled": False,
@@ -77,7 +77,7 @@ class CloudflareHealthMonitorTests(unittest.TestCase):
         responses = self.responses()
         responses[endpoints["production"]["intake"]][
             "intake_effective_enabled"
-        ] = True
+        ] = False
         with self.assertRaisesRegex(monitor.MonitorError, "health differs"):
             monitor.verify_snapshot(self.intake, self.replay, lambda url: responses[url])
 

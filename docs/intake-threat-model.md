@@ -1,7 +1,7 @@
 # Submission intake threat model
 
-Status: reviewed launch contract; tracked production intake is disabled pending
-dual-App staging proof.
+Status: reviewed launch contract; tracked production intake is enabled in
+durable mode.
 Last reviewed: 2026-09-03.
 
 ## Assets and trust boundaries

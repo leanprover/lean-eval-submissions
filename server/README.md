@@ -1,13 +1,11 @@
 # lean-eval submission Worker
 
 This directory contains the Cloudflare Worker that will replace GitHub Issues
-as the submission intake boundary. While LeanEval is paused, the tracked
-production configuration matches the live disabled Worker: intake and every
-public lifecycle gate are off and both maintainer arrays are empty, so a deploy
-cannot enable either surface. Staging keeps both surfaces disabled. Re-enabling
-production restores durable intake, the reviewed lifecycle APIs and the
-maintainer identity in one reviewed configuration change. The emergency
-rollback posture sets
+as the submission intake boundary. The tracked production configuration
+enables durable server intake. Every public lifecycle gate is off and both
+maintainer arrays are empty until a separate reviewed configuration change
+restores the lifecycle APIs and the maintainer identity. Staging keeps both
+surfaces disabled. The emergency rollback posture sets
 `INTAKE_ENABLED=false`, uses `INTAKE_ENABLEMENT_MODE=disabled`, disables every
 public lifecycle gate, and clears both maintainer arrays.
 
@@ -228,7 +226,7 @@ and materializer. The lifecycle-aware submission view (wire schema version 2)
 additionally authenticates its referenced archive, evaluation, and result
 events without scanning the full ledger. Staging uses this contract for the
 end-to-end fixture; the tracked production configuration also binds the
-contract, which durable intake mode uses once production intake is re-enabled.
+contract in durable intake mode.
 
 ## GitHub App broker boundary
 

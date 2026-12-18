@@ -20,8 +20,6 @@ INTAKE_VERSION = "11111111-1111-1111-1111-111111111111"
 BROKER_VERSION = "22222222-2222-2222-2222-222222222222"
 REPLAY_VERSION = "33333333-3333-3333-3333-333333333333"
 ENABLED_PRODUCTION_VARIABLES = {
-    "INTAKE_ENABLED": ("false", "true"),
-    "INTAKE_ENABLEMENT_MODE": ("disabled", "durable"),
     "LEGACY_RESULT_OWNER_API_ENABLED": ("false", "true"),
     "RESULT_AMENDMENT_OWNER_API_ENABLED": ("false", "true"),
     "RESULT_AMENDMENT_MAINTAINER_API_ENABLED": ("false", "true"),
@@ -36,8 +34,8 @@ ENABLED_PRODUCTION_VARIABLES = {
 def enabled_production_config_bytes() -> bytes:
     """Return the tracked Worker config with production intake and lifecycle on.
 
-    Production is tracked disabled while LeanEval is paused.  The all-false
-    rollback plan must still be exercised against the enabled production
+    Production tracks intake on but its lifecycle APIs off.  The all-false
+    rollback plan must still be exercised against the fully enabled production
     shape, so rewrite only those production bindings in the tracked text.
     """
     text = (ROOT / "server/wrangler.jsonc").read_text(encoding="utf-8")
