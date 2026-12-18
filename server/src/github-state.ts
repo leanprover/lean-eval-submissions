@@ -78,6 +78,7 @@ import {
   intakeClaimPath,
   intakeOwner,
   intakeOwnerPath,
+  possiblyActiveSubmissionIds,
   submissionIsActive,
   type IntakeClaim,
 } from "./intake-index";
@@ -2790,12 +2791,12 @@ export class GitHubStateRepository {
         }
         ownerIds = owner.submission_ids;
       }
-      const ownerViews = await Promise.all(ownerIds.map((submissionId) =>
+      const nowMilliseconds = Date.parse(decodedView.accepted_at);
+      const ownerViews = await Promise.all(possiblyActiveSubmissionIds(ownerIds, nowMilliseconds).map((submissionId) =>
         readSubmissionAt(this.#config, this.#fetcher, submissionId, snapshot.headSha)));
       if (ownerViews.some((ownerView) => ownerView?.owner_login !== decodedView.owner_login)) {
         throw new StateEventConflictError(ownerPath);
       }
-      const nowMilliseconds = Date.parse(decodedView.accepted_at);
       const activeSubmissionIds = ownerViews
         .filter((ownerView): ownerView is SubmissionView => ownerView !== null && submissionIsActive(ownerView, nowMilliseconds))
         .map((ownerView) => ownerView.submission_id)

@@ -123,6 +123,31 @@ export function decodeIntakeOwner(value: unknown): IntakeOwner {
   return data as IntakeOwner;
 }
 
+// Browser grants (900 s) and agent challenges (600 s) stamp their submission
+// UUIDv7 no later than issuance, and every signed token's lifetime is capped
+// at one hour, so acceptance trails allocation by at most one hour.
+export const SUBMISSION_ALLOCATION_MARGIN_MS = 60 * 60 * 1000;
+
+/**
+ * Return the owner-index submissions that may still be active at `nowMilliseconds`.
+ *
+ * A submission whose UUIDv7 was allocated longer ago than the activity window
+ * plus the allocation margin was accepted too long ago to be active, so its
+ * view need not be read. Stale entries are dropped from the rewritten index
+ * without being checked. This keeps acceptance bounded for an owner index that
+ * was never pruned, such as one backfilled by the State identity-index migration.
+ */
+export function possiblyActiveSubmissionIds(
+  submissionIds: readonly string[],
+  nowMilliseconds: number,
+): string[] {
+  return submissionIds.filter((submissionId) => {
+    if (!UUID_V7.test(submissionId)) throw new TypeError("intake owner submission ID is invalid");
+    const allocatedAt = Number.parseInt(`${submissionId.slice(0, 8)}${submissionId.slice(9, 13)}`, 16);
+    return nowMilliseconds - allocatedAt <= INCOMPLETE_SUBMISSION_MAX_AGE_MS + SUBMISSION_ALLOCATION_MARGIN_MS;
+  });
+}
+
 export function submissionIsActive(view: SubmissionView, nowMilliseconds: number): boolean {
   if (nowMilliseconds - Date.parse(view.accepted_at) > INCOMPLETE_SUBMISSION_MAX_AGE_MS) return false;
   if (view.schema_version === 3 || view.result_id !== null) return false;
