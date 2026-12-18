@@ -335,6 +335,81 @@ describe("GitHub App broker", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it("allows only proof-bound recursive tree and blob reads for the intake toolchain check", async () => {
+    const blob = "d".repeat(40);
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 125 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({ token: "ghs_tree-installation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
+      }
+      if (url === `https://api.github.com/repos/alice/proofs/git/trees/${COMMIT}?recursive=1`) {
+        return Promise.resolve(Response.json({ sha: "c".repeat(40), tree: [], truncated: false }));
+      }
+      if (url === `https://api.github.com/repos/alice/proofs/git/blobs/${blob}`) {
+        return Promise.resolve(Response.json({ sha: blob, encoding: "base64", content: "eA==", size: 1 }));
+      }
+      return Promise.reject(new Error(`unexpected GitHub call: ${url}`));
+    });
+    const read = (authority: "source" | "legacy_source", suffix: string, expectedCommit: string | null) =>
+      handleBrokerRequest(
+        brokerRequest(authority, `https://api.github.com/repos/alice/proofs/${suffix}`, { expectedCommit }),
+        environment(),
+        upstream,
+        NOW,
+      );
+    expect((await read("source", `git/trees/${COMMIT}?recursive=1`, COMMIT)).status).toBe(200);
+    expect((await read("source", `git/blobs/${blob}`, blob)).status).toBe(200);
+    const before = upstream.mock.calls.length;
+    for (const [authority, suffix, proof, status] of [
+      ["source", `git/trees/${COMMIT}`, COMMIT, 403],
+      ["source", `git/trees/${COMMIT}?recursive=1&page=2`, COMMIT, 403],
+      ["source", `git/trees/${COMMIT}?recursive=1`, null, 400],
+      ["source", `git/trees/${COMMIT}?recursive=1`, blob, 403],
+      ["source", `git/blobs/${blob}`, COMMIT, 403],
+      ["source", `git/blobs/${blob}?ref=main`, blob, 403],
+      ["source", "git/trees/main?recursive=1", COMMIT, 403],
+      ["source", `contents/lean-toolchain?ref=${COMMIT}`, COMMIT, 403],
+      ["legacy_source", `git/trees/${COMMIT}?recursive=1`, COMMIT, 403],
+      ["legacy_source", `git/blobs/${blob}`, blob, 403],
+    ] as const) {
+      expect((await read(authority, suffix, proof)).status, `${authority} ${suffix}`).toBe(status);
+    }
+    expect(upstream.mock.calls.length).toBe(before);
+  });
+
+  it("validates source tree and blob responses against their requested identity", async () => {
+    const blob = "d".repeat(40);
+    const responses = [
+      Response.json({ sha: "c".repeat(40), tree: {}, truncated: false }),
+      Response.json({ sha: "e".repeat(40), encoding: "base64", content: "eA==", size: 1 }),
+      Response.json({ sha: blob, encoding: "base64", content: "eA==", size: 64 * 1024 + 1 }),
+    ];
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 126 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({ token: "ghs_tree-validation-token", expires_at: new Date(NOW + 3_600_000).toISOString() }));
+      }
+      const next = responses.shift();
+      return next === undefined ? Promise.reject(new Error(`unexpected GitHub call: ${url}`)) : Promise.resolve(next);
+    });
+    const statuses = [];
+    for (const [suffix, proof] of [
+      [`git/trees/${COMMIT}?recursive=1`, COMMIT],
+      [`git/blobs/${blob}`, blob],
+      [`git/blobs/${blob}`, blob],
+    ] as const) {
+      statuses.push((await handleBrokerRequest(
+        brokerRequest("source", `https://api.github.com/repos/alice/proofs/${suffix}`, { expectedCommit: proof }),
+        environment(),
+        upstream,
+        NOW,
+      )).status);
+    }
+    expect(statuses).toEqual([502, 409, 502]);
+  });
+
   it("rejects a dispatch whose tag and workflow commit disagree", async () => {
     const upstream = vi.fn<typeof fetch>();
     const body = JSON.stringify({
@@ -659,6 +734,51 @@ describe("GitHub App broker", () => {
     expect(calls.filter((url) => url.endsWith("/installation"))).toHaveLength(1);
     expect(calls.filter((url) => url.endsWith("/access_tokens"))).toHaveLength(1);
     expect(calls).toHaveLength(5);
+  });
+
+  it("allows the exact-commit toolchain registry, configuration pins, and pristine stubs", async () => {
+    const files = [
+      "supported-toolchains.json",
+      "toolchains/latest/lean-toolchain",
+      "toolchains/v4.36.0/lean-toolchain",
+      "generated/two_plus_two/Submission.lean",
+    ];
+    const upstream = vi.fn<typeof fetch>((input) => {
+      const url = inputUrl(input);
+      if (url.endsWith("/installation")) return Promise.resolve(Response.json({ id: 796 }));
+      if (url.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({
+          token: "ghs_benchmark-toolchain-token",
+          expires_at: new Date(NOW + 3_600_000).toISOString(),
+        }));
+      }
+      const path = new URL(url).pathname.replace("/repos/leanprover/lean-eval/contents/", "");
+      return Promise.resolve(Response.json({ type: "file", path, encoding: "base64", content: "eA==", size: 1 }));
+    });
+    const read = (path: string, ref = COMMIT) => handleBrokerRequest(
+      brokerRequest(
+        "benchmark",
+        `https://api.github.com/repos/leanprover/lean-eval/contents/${path}?ref=${ref}`,
+        { expectedCommit: COMMIT },
+      ),
+      environment(),
+      upstream,
+      NOW,
+    );
+    for (const path of files) expect((await read(path)).status, path).toBe(200);
+    const allowed = upstream.mock.calls.length;
+    for (const path of [
+      "toolchains/latest/lakefile.toml",
+      "toolchains/../lean-toolchain",
+      "toolchains/.hidden/lean-toolchain",
+      "generated/two_plus_two/Solution.lean",
+      "generated/two_plus_two/sub/Submission.lean",
+      "lean-toolchain",
+    ]) {
+      expect((await read(path)).status, path).toBe(403);
+    }
+    expect((await read("supported-toolchains.json", "main")).status).toBe(403);
+    expect(upstream.mock.calls.length).toBe(allowed);
   });
 
   it("fails closed when benchmark authentication is unavailable, without an anonymous fallback", async () => {

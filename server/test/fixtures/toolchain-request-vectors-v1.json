@@ -1,0 +1,571 @@
+{
+  "schema_version": 1,
+  "benchmark": {
+    "registry": {
+      "default": "latest",
+      "configurations": {
+        "leanprover/lean4:v4.37.0": "toolchains/v4.37.0",
+        "latest": "toolchains/latest",
+        "leanprover/lean4:v4.36.0": "toolchains/v4.36.0"
+      },
+      "stable": "leanprover/lean4:v4.37.0",
+      "rc": "leanprover/lean4:v4.37.0",
+      "latest": "latest",
+      "previous-stable": "leanprover/lean4:v4.36.0"
+    },
+    "toolchains": {
+      "toolchains/latest": "leanprover/lean4:v4.37.0\n",
+      "toolchains/v4.37.0": "leanprover/lean4:v4.37.0\n",
+      "toolchains/v4.36.0": "leanprover/lean4:v4.36.0\n"
+    },
+    "problems": {
+      "two_plus_two": {
+        "supported_configurations": null,
+        "stub": "theorem two_plus_two_statement : True := by\n  sorry\n"
+      },
+      "restricted": {
+        "supported_configurations": [
+          "latest",
+          "rc",
+          "stable"
+        ],
+        "stub": "theorem restricted_statement : True := by\n  sorry\n"
+      },
+      "other": {
+        "supported_configurations": null,
+        "stub": "theorem other_statement : True := by\n  sorry\n"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "root pin dropped by the benchmark",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "workspace pin overrides a supported root pin",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        },
+        "a/Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "a/Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "a/Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "a/Proof/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "supported workspace pin overrides a dropped root pin",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "a/Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "a/Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "a/Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "intermediate directory pin is the closest",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        },
+        "a/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "a/b/Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "a/b/Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "a/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "workspace at the repository root",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "missing pin selects the default",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "pristine stub is not attempted",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  sorry\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "another problem's workspace is ignored",
+      "problem": "two_plus_two",
+      "files": {
+        "Other/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"other\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Other/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem other_statement : True := by\n  trivial\n"
+        },
+        "Other/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "workspace without Submission.lean is ignored",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "previous-stable pin for a problem without previous-stable",
+      "problem": "restricted",
+      "files": {
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"restricted\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem restricted_statement : True := by\n  trivial\n"
+        },
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.36.0\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.36.0",
+      "toolchain_file": "Proof/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "previous-stable pin for a problem supporting it",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.36.0\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "CRLF pin is stripped",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\r\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "Proof/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "ASCII separators are stripped as Python does",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "\u001cleanprover/lean4:v4.37.0\u001f\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "CRLF lakefile still names the problem",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\r\ndefaultTargets = [\"Submission\"]\r\n\r\n[[lean_lib]]\r\nname = \"Submission\"\r\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "Proof/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "lakefile with a byte order mark is ignored",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "\ufeffname = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "accept"
+    },
+    {
+      "name": "one of two workspaces is unsupported",
+      "problem": "two_plus_two",
+      "files": {
+        "A/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "A/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "A/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        },
+        "B/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "B/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        },
+        "B/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "leanprover/lean4:v4.35.0",
+      "toolchain_file": "B/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "empty pin",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "reject",
+      "python": "reject",
+      "requested_toolchain": "",
+      "toolchain_file": "Proof/lean-toolchain",
+      "supported_toolchains": [
+        "leanprover/lean4:v4.36.0",
+        "leanprover/lean4:v4.37.0"
+      ]
+    },
+    {
+      "name": "symlinked pin is left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "real-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lean-toolchain": {
+          "mode": "120000",
+          "content": "../real-toolchain"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    },
+    {
+      "name": "directory named lean-toolchain is left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        },
+        "Proof/lean-toolchain/README": {
+          "mode": "100644",
+          "content": "not a pin\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    },
+    {
+      "name": "non-ASCII pin is left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\u00e9\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    },
+    {
+      "name": "unapproved dependency pins are left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.37.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name = \"two_plus_two\"\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n\n[[require]]\nname = \"mathlib\"\ngit = \"https://github.com/leanprover-community/mathlib4.git\"\nrev = \"0000000000000000000000000000000000000000\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    },
+    {
+      "name": "unusual lakefile spelling is left to the selector",
+      "problem": "two_plus_two",
+      "files": {
+        "Proof/lean-toolchain": {
+          "mode": "100644",
+          "content": "leanprover/lean4:v4.35.0\n"
+        },
+        "Proof/lakefile.toml": {
+          "mode": "100644",
+          "content": "name='two_plus_two'\ndefaultTargets = [\"Submission\"]\n\n[[lean_lib]]\nname = \"Submission\"\n"
+        },
+        "Proof/Submission.lean": {
+          "mode": "100644",
+          "content": "theorem two_plus_two_statement : True := by\n  trivial\n"
+        }
+      },
+      "expected": "accept",
+      "python": "reject"
+    }
+  ]
+}

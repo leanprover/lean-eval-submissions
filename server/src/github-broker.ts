@@ -229,16 +229,25 @@ function assertSourceRequest(request: BrokerRequest, url: URL): string {
   const commit = /^\/git\/commits\/[0-9a-f]{40}$/.test(suffix);
   const tagRef = /^\/git\/ref\/tags\/lean-eval%2F[0-9a-f-]{36}$/i.test(suffix);
   const annotatedTag = /^\/git\/tags\/[0-9a-f]{40}$/.test(suffix);
-  if (!metadata && !commit && !tagRef && !annotatedTag) {
+  // Intake's toolchain check reads the exact commit's recursive tree and the
+  // content-addressed blobs it names. Each path is its own immutable proof.
+  const tree = /^\/git\/trees\/[0-9a-f]{40}$/.test(suffix) &&
+    url.searchParams.size === 1 && url.searchParams.get("recursive") === "1";
+  const blob = /^\/git\/blobs\/[0-9a-f]{40}$/.test(suffix) && url.searchParams.size === 0;
+  if (!metadata && !commit && !tagRef && !annotatedTag && !tree && !blob) {
     throw new BrokerError(403, "source operation was not allowlisted");
   }
-  if ((commit || tagRef || annotatedTag) !== (request.expected_commit !== null)) {
+  if ((commit || tagRef || annotatedTag || tree || blob) !== (request.expected_commit !== null)) {
     throw new BrokerError(400, "source object request lacked an immutable commit proof");
   }
   if (commit && suffix !== `/git/commits/${request.expected_commit ?? ""}`) {
     throw new BrokerError(403, "source commit path did not match its immutable proof");
   }
-  if (request.authority === "legacy_source" && (tagRef || annotatedTag)) {
+  if ((tree && suffix !== `/git/trees/${request.expected_commit ?? ""}`) ||
+    (blob && suffix !== `/git/blobs/${request.expected_commit ?? ""}`)) {
+    throw new BrokerError(403, "source object path did not match its immutable proof");
+  }
+  if (request.authority === "legacy_source" && (tagRef || annotatedTag || tree || blob)) {
     throw new BrokerError(403, "legacy source authority is limited to repository and commit verification");
   }
   return repository;
@@ -344,7 +353,14 @@ function assertResultsRequest(request: BrokerRequest, url: URL, env: BrokerRunti
 
 function assertBenchmarkRequest(request: BrokerRequest, url: URL): string {
   const { repository, suffix } = repositoryFromPath(url.pathname);
-  const contentRead = /^\/contents\/manifests\/problems\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.toml$/.test(suffix) &&
+  // The problem manifest, plus the toolchain registry, configuration pins, and
+  // pristine stub that intake's toolchain check reads at the same commit.
+  const contentRead = [
+    /^\/contents\/manifests\/problems\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.toml$/,
+    /^\/contents\/supported-toolchains\.json$/,
+    /^\/contents\/toolchains\/[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\/lean-toolchain$/,
+    /^\/contents\/generated\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/Submission\.lean$/,
+  ].some((path) => path.test(suffix)) &&
     url.searchParams.size === 1 &&
     url.searchParams.get("ref") === request.expected_commit;
   const branchRead = suffix === "/branches/main" && url.searchParams.size === 0;
@@ -568,6 +584,22 @@ async function validateSourceResponse(response: Response, request: BrokerRequest
   if (expected === null) throw new BrokerError(500, "validated source response lacked its commit proof");
   if (suffix.startsWith("/git/commits/")) {
     if (data.sha !== expected) throw new BrokerError(409, "source commit identity changed");
+    return;
+  }
+  if (suffix.startsWith("/git/trees/")) {
+    if (typeof data.sha !== "string" || !COMMIT.test(data.sha) || !Array.isArray(data.tree) ||
+      typeof data.truncated !== "boolean") {
+      throw new BrokerError(502, "GitHub source tree response fields were invalid");
+    }
+    return;
+  }
+  if (suffix.startsWith("/git/blobs/")) {
+    if (data.sha !== expected) throw new BrokerError(409, "source blob identity changed");
+    if (data.encoding !== "base64" || typeof data.content !== "string" ||
+      data.content.length > 128 * 1024 || typeof data.size !== "number" ||
+      !Number.isSafeInteger(data.size) || data.size < 0 || data.size > 64 * 1024) {
+      throw new BrokerError(502, "GitHub source blob response fields were invalid");
+    }
     return;
   }
   const target = object(data.object, "GitHub tag target");

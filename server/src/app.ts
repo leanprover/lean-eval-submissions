@@ -84,8 +84,10 @@ import {
   GitHubProvider,
   GitHubProviderError,
   type GitHubIdentity,
+  type IntakeProblem,
 } from "./github-provider";
 import { githubBrokerFetch } from "./github-broker-client";
+import { UnsupportedToolchainError, type ToolchainCheck } from "./toolchain-request";
 import { intakeClaim, type IntakeClaim } from "./intake-index";
 import { intakeEnablement, type IntakeEnablement } from "./intake-enablement";
 import { addCalendarMonths } from "./release-policy";
@@ -1203,6 +1205,31 @@ async function reconcileDispatch(
   return (await ledger.updateDispatch(succeeded, view.dispatch.attempts, null)).view;
 }
 
+// Refuse, before any State write, a source whose problem workspace requests a
+// toolchain the benchmark cannot evaluate. The archive and evaluation lanes
+// keep the authoritative selection, so a check that cannot complete (or cannot
+// decide exactly) logs why and admits the submission instead of failing intake.
+async function verifySourceToolchain(
+  github: GitHubProvider,
+  repository: string,
+  sourceCommit: string,
+  problem: IntakeProblem,
+): Promise<void> {
+  let check: ToolchainCheck;
+  try {
+    check = await github.verifySourceToolchain(repository, sourceCommit, problem);
+  } catch (error) {
+    if (error instanceof UnsupportedToolchainError) throw error;
+    check = {
+      status: "skipped",
+      reason: error instanceof GitHubProviderError ? `provider_${String(error.status)}` : "check_failed",
+    };
+  }
+  if (check.status === "skipped") {
+    console.warn(JSON.stringify({ event: "source_toolchain_check_skipped", reason: check.reason }));
+  }
+}
+
 async function acceptSubmission(
   env: RuntimeEnv,
   dependencies: ApiDependencies,
@@ -1225,6 +1252,10 @@ async function acceptSubmission(
     ),
   ]);
   assertSourcePolicy(input.publication_choice, repository.private);
+  await submissionStage(
+    "source_toolchain_verification",
+    () => verifySourceToolchain(github, repository.fullName, input.source_commit, problem),
+  );
   const acceptedInput: SubmissionInput = {
     problem_id: problem.problemId,
     problem_group: problem.problemGroup,
@@ -2675,7 +2706,7 @@ async function apiRequest(request: Request, env: RuntimeEnv, dependencies: ApiDe
 function diagnosticResponse(
   error: unknown,
   stage: string | undefined,
-  body: { error: string },
+  body: Readonly<{ error: string } & Record<string, unknown>>,
   status: number,
 ): Response {
   const requestId = crypto.randomUUID();
@@ -2703,7 +2734,7 @@ function diagnosticResponse(
 function errorResponse(failure: unknown): Response {
   const stage = failure instanceof SubmissionStageError ? failure.stage : undefined;
   const error = failure instanceof SubmissionStageError ? failure.originalError : failure;
-  const respond = (body: { error: string; detail?: string }, status: number): Response =>
+  const respond = (body: Readonly<{ error: string } & Record<string, unknown>>, status: number): Response =>
     stage === undefined ? json(body, status) : diagnosticResponse(error, stage, body, status);
   if (error instanceof ApiDecodeError) {
     if (error.message === "public_source_cannot_be_withheld") {
@@ -2712,6 +2743,17 @@ function errorResponse(failure: unknown): Response {
     return respond({ error: "invalid_request", detail: error.message }, 400);
   }
   if (error instanceof AuthError) return respond({ error: "authentication_failed" }, 401);
+  if (error instanceof UnsupportedToolchainError) {
+    return respond({
+      error: "unsupported_toolchain",
+      detail: `${error.toolchainFile} requests ${error.requestedToolchain || "an empty toolchain"}, ` +
+        "which the benchmark cannot evaluate this problem with; " +
+        `pin one of: ${error.supportedToolchains.join(", ")}`,
+      requested_toolchain: error.requestedToolchain,
+      toolchain_file: error.toolchainFile,
+      supported_toolchains: error.supportedToolchains,
+    }, 422);
+  }
   if (error instanceof StateUpdateOutcomeUnknownError) {
     return respond({ error: "state_unavailable" }, 503);
   }
