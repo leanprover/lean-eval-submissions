@@ -123,6 +123,30 @@ export function decodeIntakeOwner(value: unknown): IntakeOwner {
   return data as IntakeOwner;
 }
 
+// Browser grants and agent challenges expire within 15 minutes of allocating
+// their submission UUIDv7, so acceptance never trails allocation by more than
+// that. One hour also absorbs clock skew between the allocating requests.
+export const SUBMISSION_ALLOCATION_MARGIN_MS = 60 * 60 * 1000;
+
+/**
+ * Return the owner-index submissions that may still be active at `nowMilliseconds`.
+ *
+ * A submission whose UUIDv7 was allocated longer ago than the activity window
+ * plus the allocation margin was accepted too long ago to be active, so its
+ * view need not be read. This keeps acceptance bounded for an owner index that
+ * was never pruned (the staging promotion canary appends without pruning).
+ */
+export function possiblyActiveSubmissionIds(
+  submissionIds: readonly string[],
+  nowMilliseconds: number,
+): string[] {
+  return submissionIds.filter((submissionId) => {
+    if (!UUID_V7.test(submissionId)) throw new TypeError("intake owner submission ID is invalid");
+    const allocatedAt = Number.parseInt(`${submissionId.slice(0, 8)}${submissionId.slice(9, 13)}`, 16);
+    return nowMilliseconds - allocatedAt <= INCOMPLETE_SUBMISSION_MAX_AGE_MS + SUBMISSION_ALLOCATION_MARGIN_MS;
+  });
+}
+
 export function submissionIsActive(view: SubmissionView, nowMilliseconds: number): boolean {
   if (nowMilliseconds - Date.parse(view.accepted_at) > INCOMPLETE_SUBMISSION_MAX_AGE_MS) return false;
   if (view.schema_version === 3 || view.result_id !== null) return false;

@@ -5,6 +5,7 @@ import {
   intakeClaimPath,
   intakeOwner,
   intakeOwnerPath,
+  possiblyActiveSubmissionIds,
   submissionIsActive,
 } from "../src/intake-index";
 import type { SubmissionInput } from "../src/api-contract";
@@ -81,5 +82,23 @@ describe("intake indexes", () => {
         reason_code: "proof_rejected",
       },
     }, now)).toBe(false);
+  });
+
+  it("reads only owner-index submissions allocated recently enough to be active", () => {
+    const now = Date.parse("2026-09-13T12:00:00.000Z");
+    const idAt = (milliseconds: number, suffix: string) => {
+      const hex = milliseconds.toString(16).padStart(12, "0");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7000-8000-${suffix}`;
+    };
+    const recent = idAt(now - 60 * 60 * 1000, "000000000001");
+    const atBoundary = idAt(now - 25 * 60 * 60 * 1000, "000000000002");
+    const stale = idAt(now - 25 * 60 * 60 * 1000 - 1, "000000000003");
+    const canary = "01a023ed-af42-77a7-937f-6bc2e6cb08ca";
+    expect(possiblyActiveSubmissionIds([recent, atBoundary, stale, canary], now))
+      .toEqual([recent, atBoundary]);
+    // Anything the filter skips was accepted more than 24 hours ago, so it is inactive.
+    expect(submissionIsActive(pending(new Date(now - 25 * 60 * 60 * 1000 - 1 + 15 * 60 * 1000).toISOString()), now))
+      .toBe(false);
+    expect(() => possiblyActiveSubmissionIds(["not-a-uuid"], now)).toThrow(TypeError);
   });
 });
