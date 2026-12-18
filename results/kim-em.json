@@ -680,6 +680,25 @@
         "ref": "34357f2f94f39e293b1d2b127b7f298654d39cf7",
         "repo": "leanprover/lean-eval-state-staging"
       }
+    },
+    {
+      "accepted_at": "2026-12-18T01:52:46Z",
+      "benchmark_commit": "e2a48ce691bbd492df2d448bab99ea9b63774443",
+      "declared_model": "LeanEval golive qualification (klartag launch canary, ported to v4.37.0)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a286a8-0119-7bfb-a42f-cbd8fa7a1c39"
+      },
+      "problem_id": "klartag_packing",
+      "production_metadata": {},
+      "result_id": "r2_006a91588b15a993f2cf8af8b64e4b433d364c0c3bc690c28b745c4e8863b53d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "5628fd5f84fc0e1b50a38475ffa7fe8ede13dbe2",
+        "repo": "kim-em/lean-eval-intake-fixture"
+      }
     }
   ],
   "schema_version": 2,
