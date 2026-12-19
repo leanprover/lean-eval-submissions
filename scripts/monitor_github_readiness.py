@@ -248,11 +248,16 @@ def classify_deployment(
         }
     deployment_ready = False
     if successful:
-        completed: list[tuple[dt.datetime, dict[str, Any]]] = []
+        # Rank by run_started_at, not updated_at: GitHub bumps updated_at on
+        # months-old runs when their logs and artifacts expire, which made an
+        # August deployment look newer than the live one. Protected-main
+        # deployments share one non-cancelling concurrency group, so start
+        # order is deployment order (a re-run attempt restarts the clock).
+        started: list[tuple[dt.datetime, dict[str, Any]]] = []
         for run in successful:
-            completed.append((_timestamp(run.get("updated_at")), run))
-        newest_completion = max(completion for completion, _ in completed)
-        newest = [run for completion, run in completed if completion == newest_completion]
+            started.append((_timestamp(run.get("run_started_at")), run))
+        newest_start = max(start for start, _ in started)
+        newest = [run for start, run in started if start == newest_start]
         if len(newest) != 1:
             raise GitHubError("latest successful deployment is ambiguous")
         expected_commit = newest[0].get("head_sha")
