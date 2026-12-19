@@ -587,6 +587,36 @@
         "ref": "328f200721ac3a6cfadb6584416fe64303b31895",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T20:15:28Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28fd6-e921-7412-a321-e77ecd411bb2"
+      },
+      "problem_id": "babai_gi",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Sol (via Codex)"
+        ],
+        "cost_usd": 14.89,
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Machine-written completion produced by Humanfia's LOT orchestrator from a human-prepared seed package porting Apache-2.0 troyjlee/graph-iso-lean with a preset 3-child root split; humans built the orchestrator, seed package, and verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Sol (via Codex) running under Humanfia's LOT (Lean Option Tree) orchestrator (10 sessions, 4/4 obligations proved, 0.82h wall clock, list API cost USD 14.89). Seeded with an Apache-2.0 port of troyjlee/graph-iso-lean (author Troy Lee, commit 70d55e26, credited file-by-file in NOTICE) plus a preset 3-child root split; pure Mathlib (0 LeanPool imports; 326 Lean files; import-closure submission export). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 625s, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 2962.7
+      },
+      "result_id": "r2_08bf0ac7ee0845e3734c74d837e81b16febd600b89442196b40cbf646fb0e118",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "a79bb13798088b94948b5ba7d9ed11f00783b94f",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
