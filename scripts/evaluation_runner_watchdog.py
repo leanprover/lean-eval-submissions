@@ -30,11 +30,7 @@ submission content. Each tick:
    that attempt's `runner_pool` job (and with it the attempt and every later
    job of the same run) once the pool serves the tier, at most until the run
    reaches attempt 3, and only while the run's 7-day archive artifacts last;
-   older held runs are reported as needing a fresh dispatch. A run whose
-   evaluate job failed in a step before `Run evaluate_submission.py` (a network
-   failure fetching the submission or its dependencies) produced no verdict
-   and is retried the same way; its retryable failure would otherwise hold a
-   submission slot for 24 hours.
+   older held runs are reported as needing a fresh dispatch.
    Re-running the same run keeps the submission identity, so State's
    first-evaluation-wins rule and Result deduplication apply unchanged.
 5. Keeps one bot-owned incident issue open while the pool is degraded or a
@@ -83,10 +79,6 @@ ISSUE_MARKER = "<!-- lean-eval-runner-pool-watchdog -->"
 BOT_LOGIN = "github-actions[bot]"
 BOT_CANCEL = "The run was canceled by @github-actions[bot]."
 HOLD_STEP = "Hold for infrastructure retry"
-# The first step of an evaluate job that runs submitted code. A failure in an
-# earlier step (fetching the submission, building the benchmark root, setting
-# up the sandbox) produced no verdict, so it is infrastructure.
-EVALUATOR_STEP = "Run evaluate_submission.py"
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 
 STANDARD_QUEUE_LIMIT = dt.timedelta(minutes=15)
@@ -173,17 +165,6 @@ def runner_counts(runners: list[dict] | None) -> dict[str, dict[str, int]] | Non
     return counts
 
 
-def failed_before_evaluator(job: dict) -> bool:
-    """Whether an evaluate job failed in a step before the evaluator ran."""
-    steps = job.get("steps") or []
-    evaluator = next((step for step in steps if step.get("name") == EVALUATOR_STEP), None)
-    if evaluator is None or evaluator.get("conclusion") not in {None, "skipped"}:
-        return False
-    return any(step.get("conclusion") == "failure"
-               and int(step.get("number") or 0) < int(evaluator.get("number") or 0)
-               for step in steps)
-
-
 def held_tier(run: Run) -> str | None:
     """The tier whose attempt must be re-run, if this run is held for infrastructure."""
     if run.status != "completed":
@@ -191,19 +172,11 @@ def held_tier(run: Run) -> str | None:
     if run.conclusion == "failure":
         normalizer = next((job for job in run.jobs if job.get("name") == "evaluate"), None)
         steps = (normalizer or {}).get("steps") or []
-        if any(step.get("name") == HOLD_STEP and step.get("conclusion") == "failure"
-               for step in steps):
-            large = attempt_job(run.jobs, "large", "runner_pool")
-            return "large" if large and large.get("conclusion") not in {None, "skipped"} else "standard"
-        # A failure before the evaluator (a lost network connection while
-        # fetching the submission or its dependencies) records a retryable
-        # evaluation failure, which holds a submission slot until its 24-hour
-        # expiry unless the run is retried.
-        for tier in ("large", "standard"):
-            job = attempt_job(run.jobs, tier, "evaluate")
-            if job and job.get("conclusion") == "failure" and failed_before_evaluator(job):
-                return tier
-        return None
+        if not any(step.get("name") == HOLD_STEP and step.get("conclusion") == "failure"
+                   for step in steps):
+            return None
+        large = attempt_job(run.jobs, "large", "runner_pool")
+        return "large" if large and large.get("conclusion") not in {None, "skipped"} else "standard"
     if run.conclusion == "cancelled" and run.cancelled_by_watchdog:
         for job in run.jobs:
             tier = baif_tier(job)
