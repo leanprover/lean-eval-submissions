@@ -647,6 +647,36 @@
         "ref": "f49187b828ed486c5c33c77cfebb2d8bdc3fc90f",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T22:12:58Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29042-f931-7c98-9f10-16f9533d8985"
+      },
+      "problem_id": "unbounded_denominators",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Sol (via Codex)"
+        ],
+        "cost_usd": 133.58,
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator, operated verification infrastructure, and added a 2-line LeanPool.HopfProblem source attribution comment",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Sol (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (87 sessions, 27/38 obligations proved, 1.97h wall clock, list API cost USD 133.58). Builds on Mathlib and pinned lean-pool (116 Lean files; import-closure submission export with full attribution in NOTICE and inline LeanPool.HopfProblem attribution comments in Cusps.lean and Boundary.lean). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 368s, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 7093.6
+      },
+      "result_id": "r2_091f8c3b4f6d04c54c9d2caeda6e48522692d479ab701aa7f86367600efff054",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "b384a82b9082e5c54261a57449e562cade4c44be",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
