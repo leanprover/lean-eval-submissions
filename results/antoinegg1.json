@@ -499,6 +499,35 @@
         "ref": "7379ba97e5031384343502f0ab54a5ce7b7d874a",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T18:04:13Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28f4d-e6e9-7649-a64d-0fba88310f6e"
+      },
+      "problem_id": "annals_dirichlet_weyl_bound",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (212 sessions, 71/78 obligations proved, 13.67h wall clock). Builds on Mathlib and pinned lean-pool (1,614 Lean files; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 1,294s, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 49216.5
+      },
+      "result_id": "r2_671045b57ecf10268ad819f1072414ae12ae6d3f8c421283b3deb0e14171a1cb",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "a9241233ba2fee457b57ab7a0305541946c7c2e5",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
