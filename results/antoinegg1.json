@@ -528,6 +528,35 @@
         "ref": "a9241233ba2fee457b57ab7a0305541946c7c2e5",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T19:17:06Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28f7e-f199-7fd7-92ae-4076010873dc"
+      },
+      "problem_id": "annals_uniform_mordell_lang",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (327 sessions, 107/133 obligations proved, 8.15h wall clock). Builds on Mathlib and pinned lean-pool (1,332 Lean files; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 639s, 25.3-31.6 GiB peak RAM, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 29355.9
+      },
+      "result_id": "r2_e8a8161532978d0f7b961c30fa46392d54145e1ecc9a00488045705d334d5498",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "4934f2b4f5c0fbea2e83b373f9319f1986a48219",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
