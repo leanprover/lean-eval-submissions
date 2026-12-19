@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-19T06:58:39Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "GPT-6.3 Astra",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28cff-0931-7cb5-b4ec-ad14b205b98a"
+      },
+      "problem_id": "weak_goldbach",
+      "production_metadata": {},
+      "result_id": "r2_40d681d72d136f94a64f41b87b81f7af4d410a58309810187a000c333e729163",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "b07cf36574b56a4ab67751debb50176012a28ee2",
+        "repo": "elliotglazer/weak-goldbach-leaneval"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "elliotglazer"
+}
