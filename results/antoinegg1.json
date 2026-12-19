@@ -383,6 +383,35 @@
         "ref": "6d9ae3109e1130d7d765c0814c475a77c263f5ea",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T14:36:08Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28e99-b219-73d9-afcc-394c897229c8"
+      },
+      "problem_id": "annals_chowla_and_twin_prime_over_fq_t",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (182 sessions, 27/47 obligations proved, 13.9h wall clock). Pure Mathlib proof (0 LeanPool imports; 1,076 Lean files; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 510s, 9.3 GiB peak RAM, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 50215.4
+      },
+      "result_id": "r2_537148889b396bd2957a043366d45bdc3a7df43c6f2cb57be27e3385dde3127e",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "0a370e7e8d230c8d092f1d2e0ec46a88f9b4d460",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
