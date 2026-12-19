@@ -677,6 +677,36 @@
         "ref": "b384a82b9082e5c54261a57449e562cade4c44be",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T22:48:05Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2905e-39c1-70d1-888c-d03b71c33627"
+      },
+      "problem_id": "vector_fields_sphere",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Sol (via Codex)"
+        ],
+        "cost_usd": 332.09,
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Sol (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (141 sessions, 32/59 obligations proved, 3.76h wall clock, list API cost USD 332.09). Builds on Mathlib and pinned lean-pool (264 Lean files; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 675s, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 13547.6
+      },
+      "result_id": "r2_0d6ecbfa5f8286d8cc1558e5fa06113a64d3c71acb7d462d302591759dae39ac",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "0fd2d276da3a90d4add9fdfb4466ddf2503ff2df",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
