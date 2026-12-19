@@ -61,6 +61,13 @@ class EvaluationCompletionTests(unittest.TestCase):
         # Re-running only the callback uses the original attempt's receipt.
         self.assertEqual(self.complete(current_run_attempt=3), value)
 
+    def test_evaluation_attempt_is_passed_through_and_bounded(self):
+        self.assertEqual(self.complete()['attempt'], 1)
+        self.assertEqual(self.complete(evaluation_attempt=2)['attempt'], 2)
+        for bad in [0, 33]:
+            with self.assertRaisesRegex(ValueError, 'evaluation attempt'):
+                self.complete(evaluation_attempt=bad)
+
     def test_rejected_and_unsupported_outcomes_bind_to_original_results(self):
         for reason in ['proof_rejected', 'unsupported_toolchain_request']:
             self.results.write_text(json.dumps({'passed': [], 'rejection_reason': reason}))
