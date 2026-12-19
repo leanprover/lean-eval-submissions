@@ -617,6 +617,36 @@
         "ref": "a79bb13798088b94948b5ba7d9ed11f00783b94f",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T21:42:42Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28ff2-6831-73b1-8ae7-c694d7a2362d"
+      },
+      "problem_id": "designs_exist",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "cost_usd": 1480,
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (251 sessions, 77/93 obligations proved, 5.01h wall clock, approximate list API cost USD 1,480). Cold-start proof of Keevash's Existence of Designs theorem building on Mathlib and pinned lean-pool (992 Lean files; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 687s, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 18021
+      },
+      "result_id": "r2_1fb2c92fc30ad5cfa2214f085014986835eebde5267d0e85e2a897aa98e19545",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "f49187b828ed486c5c33c77cfebb2d8bdc3fc90f",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
