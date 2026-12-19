@@ -328,7 +328,7 @@ class GitHubDeploymentMonitorTests(unittest.TestCase):
         self.assertEqual(queued_too_long["status"], "failed")
         self.assertEqual(queued_too_long["reason"], "deployment_rollout_stuck")
 
-    def test_selects_latest_success_by_completion_not_api_order(self) -> None:
+    def test_selects_latest_success_by_start_not_api_order(self) -> None:
         runs = [
             deployment_run(COMMIT, started_at="2026-08-24T04:00:00Z", run_id=122),
             deployment_run("b" * 40, started_at="2026-08-24T05:00:00Z", run_id=123),
@@ -337,9 +337,17 @@ class GitHubDeploymentMonitorTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["expected_commit"], "b" * 40)
 
-        runs[0]["updated_at"] = runs[1]["updated_at"]
+        runs[0]["run_started_at"] = runs[1]["run_started_at"]
         with self.assertRaisesRegex(github_monitor.GitHubError, "ambiguous"):
             self.classify(runs)
+
+    def test_ignores_updated_at_bumped_by_log_expiry(self) -> None:
+        old = deployment_run("b" * 40, started_at="2026-04-24T04:00:00Z", run_id=100)
+        old["updated_at"] = "2026-08-24T05:58:00Z"
+        runs = [old, deployment_run(COMMIT, started_at="2026-08-24T05:00:00Z")]
+        report = self.classify(runs)
+        self.assertEqual(report["status"], "ready")
+        self.assertEqual(report["expected_commit"], COMMIT)
 
     def test_requires_explicit_main_branch_protection(self) -> None:
         client = FakeDeploymentClient([deployment_run(COMMIT)])
