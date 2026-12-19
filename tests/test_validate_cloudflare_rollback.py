@@ -34,9 +34,10 @@ ENABLED_PRODUCTION_VARIABLES = {
 def enabled_production_config_bytes() -> bytes:
     """Return the tracked Worker config with production intake and lifecycle on.
 
-    Production tracks intake on but its lifecycle APIs off.  The all-false
-    rollback plan must still be exercised against the fully enabled production
-    shape, so rewrite only those production bindings in the tracked text.
+    Production tracks intake and the model-identity APIs on but the result and
+    release APIs off.  The all-false rollback plan must still be exercised
+    against the fully enabled production shape, so rewrite only the production
+    bindings that are still disabled in the tracked text.
     """
     text = (ROOT / "server/wrangler.jsonc").read_text(encoding="utf-8")
     marker = '"production": {'
@@ -44,8 +45,9 @@ def enabled_production_config_bytes() -> bytes:
     head, production = text.split(marker)
     for name, (disabled, enabled) in ENABLED_PRODUCTION_VARIABLES.items():
         old = f"{json.dumps(name)}: {json.dumps(disabled)}"
-        assert production.count(old) == 1, name
-        production = production.replace(old, f"{json.dumps(name)}: {json.dumps(enabled)}")
+        new = f"{json.dumps(name)}: {json.dumps(enabled)}"
+        assert production.count(old) + production.count(new) == 1, name
+        production = production.replace(old, new)
     return (head + marker + production).encode("utf-8")
 
 

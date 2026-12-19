@@ -830,9 +830,32 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         self.assertIn("python ../scripts/worker_lifecycle_configuration.py", state_step)
         self.assertIn("--config wrangler.jsonc", state_step)
         self.assertIn("--environment production", state_step)
+        self.assertIn("--family result", state_step)
+        self.assertIn("--family model-identity", state_step)
+        self.assertNotIn("EXPECTED_LIFECYCLE_ENABLED", production)
         self.assertEqual(
             production.count(
-                "EXPECTED_LIFECYCLE_ENABLED: ${{ steps.production-lifecycle.outputs.enabled }}"
+                "EXPECTED_RESULT_LIFECYCLE_ENABLED: "
+                "${{ steps.production-lifecycle.outputs.result_enabled }}"
+            ),
+            3,
+        )
+        self.assertEqual(
+            production.count(
+                "EXPECTED_MODEL_IDENTITY_ENABLED: "
+                "${{ steps.production-lifecycle.outputs.model_identity_enabled }}"
+            ),
+            3,
+        )
+        self.assertEqual(
+            production.count(
+                'assert body[field] is (result_enabled == "true"), field'
+            ),
+            3,
+        )
+        self.assertEqual(
+            production.count(
+                'assert body[field] is (model_identity_enabled == "true"), field'
             ),
             3,
         )
@@ -1133,10 +1156,19 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         }
         for environment, (configuration, base_url) in expected.items():
             with self.subTest(environment=environment):
-                # Production intake is tracked on; the lifecycle APIs stay off
-                # until they are re-enabled separately.
+                # Production intake and the model-identity APIs are tracked on;
+                # the result and release APIs stay off until they are
+                # re-enabled separately.
                 expected_lifecycle = "false"
                 expected_maintainers = "[]"
+                expected_model_identity = (
+                    "true" if environment == "production" else "false"
+                )
+                expected_model_maintainers = (
+                    '[{"github_id":477956,"login":"kim-em"}]'
+                    if environment == "production"
+                    else "[]"
+                )
                 self.assertIs(configuration["workers_dev"], True)
                 self.assertIs(configuration["preview_urls"], False)
                 self.assertNotIn("routes", configuration)
@@ -1162,15 +1194,15 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     configuration["vars"]["MODEL_IDENTITY_OWNER_API_ENABLED"],
-                    expected_lifecycle,
+                    expected_model_identity,
                 )
                 self.assertEqual(
                     configuration["vars"]["MODEL_IDENTITY_MAINTAINER_API_ENABLED"],
-                    expected_lifecycle,
+                    expected_model_identity,
                 )
                 self.assertEqual(
                     configuration["vars"]["MODEL_IDENTITY_MAINTAINERS"],
-                    expected_maintainers,
+                    expected_model_maintainers,
                 )
                 self.assertEqual(
                     configuration["vars"]["MODEL_IDENTITY_CONSOLIDATION_API_ENABLED"],

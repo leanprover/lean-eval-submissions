@@ -6,9 +6,11 @@ import tempfile
 import unittest
 
 from scripts.worker_lifecycle_configuration import (
+    FAMILIES,
     LAUNCH_FLAGS,
     LifecycleConfigurationError,
     read_lifecycle_state,
+    read_lifecycle_states,
 )
 
 
@@ -47,7 +49,75 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
     def test_tracked_configuration_has_reviewed_launch_state(self) -> None:
         tracked = pathlib.Path(__file__).resolve().parent.parent / "server/wrangler.jsonc"
         self.assertEqual(read_lifecycle_state(tracked, "staging"), "false")
-        self.assertEqual(read_lifecycle_state(tracked, "production"), "false")
+        self.assertEqual(
+            read_lifecycle_states(tracked, "production"),
+            {"result": "false", "model-identity": "true"},
+        )
+        self.assertEqual(read_lifecycle_state(tracked, "production"), "mixed")
+        self.assertEqual(
+            read_lifecycle_state(tracked, "production", "model-identity"), "true"
+        )
+        self.assertEqual(read_lifecycle_state(tracked, "production", "result"), "false")
+
+    def test_reads_each_family_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            for enabled_family in FAMILIES:
+                with self.subTest(family=enabled_family):
+                    candidate = configuration("false")
+                    variables = candidate["env"]["production"]["vars"]
+                    flags, maintainers = FAMILIES[enabled_family]
+                    for name in flags:
+                        variables[name] = "true"
+                    variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
+                    path = self.write(root, candidate)
+                    self.assertEqual(
+                        read_lifecycle_states(path, "production"),
+                        {
+                            family: "true" if family == enabled_family else "false"
+                            for family in FAMILIES
+                        },
+                    )
+                    self.assertEqual(read_lifecycle_state(path, "production"), "mixed")
+            with self.assertRaisesRegex(LifecycleConfigurationError, "not registered"):
+                read_lifecycle_state(
+                    self.write(root, configuration("false")), "production", "release"
+                )
+
+    def test_rejects_family_maintainers_that_disagree_with_their_family(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            for family, (flags, maintainers) in FAMILIES.items():
+                with self.subTest(family=family):
+                    candidate = configuration("false")
+                    variables = candidate["env"]["production"]["vars"]
+                    for name in flags:
+                        variables[name] = "true"
+                    with self.assertRaisesRegex(
+                        LifecycleConfigurationError, "exactly 1 maintainer"
+                    ):
+                        read_lifecycle_state(self.write(root, candidate), "production")
+                    variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
+                    other = next(m for f, (_, m) in FAMILIES.items() if f != family)
+                    variables[other] = '[{"github_id":477956,"login":"kim-em"}]'
+                    with self.assertRaisesRegex(
+                        LifecycleConfigurationError, "exactly 0 maintainer"
+                    ):
+                        read_lifecycle_state(self.write(root, candidate), "production")
+
+    def test_rejects_partial_family_enablement(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            for family, (flags, maintainers) in FAMILIES.items():
+                with self.subTest(family=family):
+                    candidate = configuration("false")
+                    variables = candidate["env"]["production"]["vars"]
+                    variables[flags[0]] = "true"
+                    variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
+                    with self.assertRaisesRegex(
+                        LifecycleConfigurationError, "all be the same"
+                    ):
+                        read_lifecycle_state(self.write(root, candidate), "production")
 
     def test_rejects_partial_launch_or_consolidation_enablement(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
