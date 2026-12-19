@@ -296,6 +296,35 @@
         "ref": "c6219cfdb7e0d0140162f146bbf69a4d51c316fc",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-19T11:20:48Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28dcd-f9c1-78ee-bb15-e8937920de63"
+      },
+      "problem_id": "weinstein_conjecture_dim3",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) recursive decomposition orchestrator (187 sessions, 63/74 obligations proved, 14.1h wall clock). Pure Mathlib proof (0 LeanPool imports; 1,354 Lean files; 162,848 lines; import-closure submission export with NOTICE). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 6.2-9.9 GiB peak RAM, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 50824.8
+      },
+      "result_id": "r2_2dfb01ee1558107d563ec0f994e8d81da9fb6f3c44fad0cc5794b28ded94b471",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "04e883e1833822a4cc6e8e3851ce1daa18e4aa62",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
