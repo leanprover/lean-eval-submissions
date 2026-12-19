@@ -47,7 +47,10 @@ def build(
     receipt_context: dict[str, object],
     current_run_attempt: int,
     allowlist_required: bool = False,
+    evaluation_attempt: int = 1,
 ) -> dict[str, object]:
+    if not 1 <= evaluation_attempt <= 32:
+        raise ValueError("evaluation attempt is out of range")
     if evaluate_result not in {"success", "failure"}:
         raise ValueError("evaluate_result must be success or failure")
     if PROBLEM.fullmatch(problem_id) is None:
@@ -116,7 +119,7 @@ def build(
     return {
         "schema_version": 2,
         "submission_id": submission_id,
-        "attempt": 1,
+        "attempt": evaluation_attempt,
         "occurred_at": receipt["started_at"],
         "completed_at": receipt["completed_at"],
         "benchmark_repository": "leanprover/lean-eval",
@@ -145,6 +148,7 @@ def main() -> int:
     parser.add_argument("--source-metadata-sha256", required=True)
     parser.add_argument("--statement-revision", type=int, required=True)
     parser.add_argument("--runner-tier", choices=("standard", "large"), required=True)
+    parser.add_argument("--evaluation-attempt", type=int, default=1)
     parser.add_argument("--output", type=pathlib.Path, required=True)
     args = parser.parse_args()
     try:
@@ -168,6 +172,7 @@ def main() -> int:
                 "runner_tier": args.runner_tier,
             },
             allowlist_required=args.allowlist_required == "true",
+            evaluation_attempt=args.evaluation_attempt,
         )
     except ValueError as error:
         parser.error(str(error))

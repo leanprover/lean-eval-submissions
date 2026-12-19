@@ -498,11 +498,25 @@ jobs:
     environment:
       name: cloudflare-${{ inputs.callback_environment }}
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+
+      - name: Count evaluations recorded by earlier run attempts
+        id: evaluation_attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A re-run after a recorded retryable failure must send the next
+          # attempt; State rejects a second completion at the same attempt.
+          attempt=$(python3 scripts/evaluation_callback_attempt.py \
+            --repository "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
+            --current-run-attempt "$GITHUB_RUN_ATTEMPT")
+          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
@@ -531,6 +545,7 @@ jobs:
           PROBLEM_ID: ${{ inputs.problem_id }}
           TOOLCHAIN: ${{ needs.evaluate.outputs.toolchain }}
           EVALUATION_RUN_ATTEMPT: ${{ needs.evaluate.outputs.evaluation_run_attempt }}
+          EVALUATION_ATTEMPT: ${{ steps.evaluation_attempt.outputs.attempt }}
         run: |
           set -euo pipefail
           # A re-run attempt that uploaded nothing must not borrow an older
@@ -563,6 +578,7 @@ jobs:
             --source-metadata-sha256 "$SOURCE_METADATA_SHA256" \
             --statement-revision "$STATEMENT_REVISION" --runner-tier "$RUNNER_TIER" \
             --allowlist-required "$ALLOWLIST_REQUIRED" \
+            --evaluation-attempt "$EVALUATION_ATTEMPT" \
             --output /tmp/evaluation-completion.json \
             "${results_flag[@]}"
 
