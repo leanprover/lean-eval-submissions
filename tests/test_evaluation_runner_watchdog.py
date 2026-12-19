@@ -43,6 +43,28 @@ def held_run(run_id: int, tier: str = "standard", attempt: int = 1, days: float 
                                 {"name": "Require a completed final evaluation", "conclusion": "skipped"}]}])
 
 
+def pre_evaluation_failure(run_id: int, failed_step: str, attempt: int = 1) -> Run:
+    """A run whose standard evaluate job failed at `failed_step`."""
+    names = ["Fetch submission", "Run leanprover/lean-action@v1", watchdog.EVALUATOR_STEP,
+             "Record attempt outcome"]
+    steps = []
+    for number, name in enumerate(names, start=1):
+        position = names.index(failed_step) + 1
+        conclusion = "success" if number < position else \
+            "failure" if number == position else \
+            "success" if name == "Record attempt outcome" else "skipped"
+        steps.append({"name": name, "number": number, "conclusion": conclusion})
+    return Run(id=run_id, attempt=attempt, status="completed", conclusion="failure",
+               created_at=NOW - dt.timedelta(hours=1), url="",
+               jobs=[{"id": run_id * 10, "name": "evaluate_standard / runner_pool", "conclusion": "success"},
+                     {"id": run_id * 10 + 1, "name": "evaluate_standard / evaluate",
+                      "conclusion": "failure", "steps": steps},
+                     {"id": run_id * 10 + 2, "name": "evaluate_large / runner_pool", "conclusion": "skipped"},
+                     {"id": run_id * 10 + 3, "name": "evaluate", "conclusion": "failure",
+                      "steps": [{"name": watchdog.HOLD_STEP, "conclusion": "skipped"},
+                                {"name": "Require a completed final evaluation", "conclusion": "failure"}]}])
+
+
 def runner(label: str, status: str = "online", busy: bool = False) -> dict:
     return {"name": f"r-{label}", "status": status, "busy": busy,
             "labels": [{"name": "self-hosted"}, {"name": label}]}
@@ -155,6 +177,19 @@ class PlanTests(unittest.TestCase):
         result = plan(NOW, "baif", [held_run(1, days=6.5)], IDLE, True)
         self.assertEqual(result.rerun, [])
         self.assertIn("fresh dispatch", result.operator[0][3])
+
+    def test_failures_before_the_evaluator_are_rerun_and_bounded(self) -> None:
+        runs = [pre_evaluation_failure(1, "Fetch submission"),
+                pre_evaluation_failure(2, "Run leanprover/lean-action@v1"),
+                pre_evaluation_failure(3, "Fetch submission", attempt=3)]
+        result = plan(NOW, "baif", runs, IDLE, True)
+        self.assertEqual(result.rerun, [Action(1, 1, "standard", 10), Action(2, 1, "standard", 20)])
+        self.assertEqual(result.operator, [(3, 3, "standard", "infrastructure retries exhausted")])
+
+    def test_evaluator_failures_are_verdicts_not_infrastructure(self) -> None:
+        # Out-of-memory kills and deadlines fail inside the evaluator step.
+        result = plan(NOW, "baif", [pre_evaluation_failure(1, watchdog.EVALUATOR_STEP)], IDLE, True)
+        self.assertEqual((result.rerun, result.operator), ([], []))
 
     def test_genuine_failures_and_human_cancels_are_left_alone(self) -> None:
         failed = held_run(1)
