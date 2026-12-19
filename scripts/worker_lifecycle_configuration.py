@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Read one reviewed Worker's tracked lifecycle launch state.
 
-The launch families are independently enforced by the Worker, but production
-rollout deliberately changes them as one bounded capability set.  This parser
-keeps that tracked rollout state closed and keeps model consolidation off.
+The launch flags are independently enforced by the Worker, but production
+rollout deliberately changes them as two bounded capability sets: the result
+and release family, and the model-identity family.  Each family is all on or
+all off, with exactly one maintainer identity when on.  This parser keeps that
+tracked rollout state closed and keeps model consolidation and release opt-out
+off.
 """
 
 from __future__ import annotations
@@ -18,18 +21,26 @@ from typing import Any
 
 MAX_CONFIG_BYTES = 1024 * 1024
 ENVIRONMENTS = {"staging", "production"}
-LAUNCH_FLAGS = (
-    "LEGACY_RESULT_OWNER_API_ENABLED",
-    "RESULT_AMENDMENT_OWNER_API_ENABLED",
-    "RESULT_AMENDMENT_MAINTAINER_API_ENABLED",
-    "MODEL_IDENTITY_OWNER_API_ENABLED",
-    "MODEL_IDENTITY_MAINTAINER_API_ENABLED",
-    "RELEASE_OPT_IN_API_ENABLED",
-)
-MAINTAINER_VARIABLES = (
-    "RESULT_AMENDMENT_MAINTAINERS",
-    "MODEL_IDENTITY_MAINTAINERS",
-)
+FAMILIES: dict[str, tuple[tuple[str, ...], str]] = {
+    "result": (
+        (
+            "LEGACY_RESULT_OWNER_API_ENABLED",
+            "RESULT_AMENDMENT_OWNER_API_ENABLED",
+            "RESULT_AMENDMENT_MAINTAINER_API_ENABLED",
+            "RELEASE_OPT_IN_API_ENABLED",
+        ),
+        "RESULT_AMENDMENT_MAINTAINERS",
+    ),
+    "model-identity": (
+        (
+            "MODEL_IDENTITY_OWNER_API_ENABLED",
+            "MODEL_IDENTITY_MAINTAINER_API_ENABLED",
+        ),
+        "MODEL_IDENTITY_MAINTAINERS",
+    ),
+}
+LAUNCH_FLAGS = tuple(flag for flags, _ in FAMILIES.values() for flag in flags)
+MAINTAINER_VARIABLES = tuple(maintainers for _, maintainers in FAMILIES.values())
 LOGIN = re.compile(r"[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\Z")
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -98,7 +109,8 @@ def _maintainers(raw: object, expected_length: int, label: str) -> None:
         raise LifecycleConfigurationError(f"{label} must use canonical JSON text")
 
 
-def read_lifecycle_state(path: pathlib.Path, environment: str) -> str:
+def read_lifecycle_states(path: pathlib.Path, environment: str) -> dict[str, str]:
+    """Return each launch family's exact tracked state."""
     if environment not in ENVIRONMENTS:
         raise LifecycleConfigurationError("environment is not registered")
     if not path.is_file() or path.is_symlink():
@@ -132,14 +144,6 @@ def read_lifecycle_state(path: pathlib.Path, environment: str) -> str:
     if variables.get("DEPLOYMENT_ENVIRONMENT") != environment:
         raise LifecycleConfigurationError("deployment environment binding does not match")
 
-    states = {variables.get(name) for name in LAUNCH_FLAGS}
-    if len(states) != 1 or not states.issubset({"false", "true"}):
-        raise LifecycleConfigurationError(
-            "launch lifecycle flags must all be the same canonical boolean text"
-        )
-    state = states.pop()
-    if not isinstance(state, str):
-        raise LifecycleConfigurationError("launch lifecycle state is invalid")
     if variables.get("MODEL_IDENTITY_CONSOLIDATION_API_ENABLED") != "false":
         raise LifecycleConfigurationError(
             "MODEL_IDENTITY_CONSOLIDATION_API_ENABLED must remain false"
@@ -148,19 +152,47 @@ def read_lifecycle_state(path: pathlib.Path, environment: str) -> str:
         raise LifecycleConfigurationError(
             "RELEASE_OPT_OUT_API_ENABLED must remain false"
         )
-    expected_maintainers = 1 if state == "true" else 0
-    for name in MAINTAINER_VARIABLES:
-        _maintainers(variables.get(name), expected_maintainers, name)
-    return state
+    result: dict[str, str] = {}
+    for family, (flags, maintainers) in FAMILIES.items():
+        states = {variables.get(name) for name in flags}
+        if len(states) != 1 or not states.issubset({"false", "true"}):
+            raise LifecycleConfigurationError(
+                f"{family} launch lifecycle flags must all be the same "
+                "canonical boolean text"
+            )
+        state = states.pop()
+        if not isinstance(state, str):
+            raise LifecycleConfigurationError("launch lifecycle state is invalid")
+        _maintainers(variables.get(maintainers), 1 if state == "true" else 0, maintainers)
+        result[family] = state
+    return result
+
+
+def read_lifecycle_state(
+    path: pathlib.Path, environment: str, family: str | None = None
+) -> str:
+    """Return one family's state, or the uniform state of every family.
+
+    Without a family, a configuration whose families differ reads as
+    ``mixed``; every family is still fully validated.
+    """
+    states = read_lifecycle_states(path, environment)
+    if family is not None:
+        if family not in FAMILIES:
+            raise LifecycleConfigurationError("launch family is not registered")
+        return states[family]
+    values = set(states.values())
+    return values.pop() if len(values) == 1 else "mixed"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=pathlib.Path)
     parser.add_argument("--environment", required=True, choices=sorted(ENVIRONMENTS))
+    parser.add_argument("--family", choices=sorted(FAMILIES))
     args = parser.parse_args()
     try:
-        print(read_lifecycle_state(args.config, args.environment))
+        print(read_lifecycle_state(args.config, args.environment, args.family))
     except LifecycleConfigurationError as error:
         print(f"worker-lifecycle-configuration: {error}", file=sys.stderr)
         return 1
