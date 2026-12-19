@@ -52,6 +52,9 @@ An attempt is an infrastructure failure, never a verdict on the submission,
 when:
 
 - it was held;
+- its evaluate job failed in a step before `Run evaluate_submission.py`, such
+  as a lost connection while fetching the submission or its dependencies. The
+  evaluator never ran, so the recorded failure is retryable;
 - its runner disappeared mid-job (BAIF reboot, the slot killed for load, network
   loss). GitHub then fails the job ("The self-hosted runner lost communication
   with the server", or "The runner has received a shutdown signal") without
@@ -107,6 +110,10 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
   infrastructure retries). Re-running the same run keeps the submission and
   dispatch identity: State accepts only the first evaluation outcome, and
   Results are deduplicated by submission.
+- Runs whose evaluate job failed before `Run evaluate_submission.py` are
+  re-run the same way, within the same attempt bound. They recorded a
+  retryable failure, which State lets the next attempt replace, and which
+  otherwise holds one of the submitter's active submission slots for 24 hours.
 - The incident issue stays open while the pool is degraded or a run needs an
   operator: retries exhausted, a tier the pool does not serve, a cancelled large
   attempt, or a run past its 7-day artifact window, which needs a fresh
