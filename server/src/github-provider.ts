@@ -654,7 +654,12 @@ export class GitHubProvider {
     if (commit !== expectedCommit) throw new GitHubProviderError(409, "tag moved or targets a different commit");
   }
 
-  async verifySecretGist(gistId: string, login: string, challenge: string): Promise<GitHubIdentity> {
+  async verifySecretGist(
+    gistId: string,
+    login: string,
+    challenge: string,
+    fileName: "lean-eval-proof.txt" | "lean-eval-maintainer-session.txt" = "lean-eval-proof.txt",
+  ): Promise<GitHubIdentity> {
     // GitHub secret gists are unlisted rather than access-controlled. Fetching
     // the exact high-entropy gist ID anonymously avoids granting the source
     // reader (or the browser OAuth flow) unrelated user-level gist authority.
@@ -666,7 +671,7 @@ export class GitHubProvider {
     const gist = await jsonResponse(response, "gist response");
     const owner = object(gist.owner, "gist owner");
     const files = object(gist.files, "gist files");
-    const proof = object(files["lean-eval-proof.txt"], "gist proof file");
+    const proof = object(files[fileName], "gist proof file");
     if (
       gist.public !== false ||
       typeof owner.id !== "number" ||

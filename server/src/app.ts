@@ -15,6 +15,8 @@ import {
   decodeAgentChallengeInput,
   decodeBrowserSubmission,
   decodeChallengeSubmission,
+  decodeMaintainerSessionChallengeInput,
+  decodeMaintainerSessionExchange,
   decodeMetadataAmendment,
   decodePublicationChoice,
   isUuidV7,
@@ -30,6 +32,9 @@ import {
   lifecycleEventId,
   makeAgentChallenge,
   makeAgentSession,
+  maintainerSessionVerifierDigest,
+  makeMaintainerSession,
+  makeMaintainerSessionChallenge,
   makeOAuthState,
   makeSubmissionGrant,
   nonceDigest,
@@ -38,6 +43,7 @@ import {
   verifyUserSession,
   type AgentChallenge,
   type BrowserSession,
+  type MaintainerSessionChallenge,
   type UserSession,
   type OAuthState,
   type SubmissionGrant,
@@ -129,6 +135,7 @@ import {
 } from "./model-identity";
 export type RuntimeEnv = Omit<
   CloudflareEnv,
+  | "AGENT_SESSION_API_ENABLED"
   | "API_RATE_LIMITER"
   | "AUTH_TOKEN_SECRET"
   | "BROWSER_SUCCESS_URL"
@@ -175,6 +182,7 @@ export type RuntimeEnv = Omit<
   | "STATE_REPOSITORY"
 > &
   Readonly<{
+    AGENT_SESSION_API_ENABLED?: string;
     API_RATE_LIMITER: RateLimit;
     AUTH_TOKEN_SECRET?: string;
     BROWSER_SUCCESS_URL?: string;
@@ -434,6 +442,29 @@ function modelIdentityMaintainerApiEnabled(env: RuntimeEnv): boolean {
     return false;
   }
 }
+
+/**
+ * The headless maintainer session lane is subordinate to the model identity
+ * maintainer API: it is dark whenever that API is, including in every
+ * all-false recovery posture, even if its own flag remains `true`.
+ */
+function agentSessionApiEnabled(env: RuntimeEnv): boolean {
+  return env.AGENT_SESSION_API_ENABLED === "true" && modelIdentityMaintainerApiEnabled(env);
+}
+
+function requireAgentSessionApi(env: RuntimeEnv): void {
+  if (!agentSessionApiEnabled(env)) throw new GitHubProviderError(503, "agent session API is not configured");
+}
+
+/** The configured model identity maintainer with this exact login, or a not-found refusal. */
+function configuredSessionMaintainer(env: RuntimeEnv, login: string): MaintainerIdentity {
+  const maintainer = decodeMaintainerIdentities(env.MODEL_IDENTITY_MAINTAINERS)
+    .find((candidate) => candidate.login === login);
+  if (maintainer === undefined) throw new ModelIdentityStateError(404, "model identity operation was not found");
+  return maintainer;
+}
+
+const MAINTAINER_SESSION_GIST_FILE = "lean-eval-maintainer-session.txt";
 
 function requireModelIdentityOwnerApi(env: RuntimeEnv): void {
   if (!modelIdentityOwnerApiEnabled(env)) throw new GitHubProviderError(503, "model identity owner API is not configured");
@@ -2379,6 +2410,53 @@ async function apiRequest(request: Request, env: RuntimeEnv, dependencies: ApiDe
       status: "opted_out",
     });
   }
+  if (request.method === "POST" && url.pathname === "/api/v1/agent/session-challenges") {
+    requireAgentSessionApi(env);
+    const input = decodeMaintainerSessionChallengeInput(await readJson(request));
+    const maintainer = configuredSessionMaintainer(env, input.login);
+    const challenge = makeMaintainerSessionChallenge(maintainer, input.verifier_digest, now);
+    const signed = await signToken(configuredSecret(env), challenge);
+    return json({
+      challenge: signed,
+      expires_at: canonicalTimestamp(challenge.expires_at),
+      gist_file: MAINTAINER_SESSION_GIST_FILE,
+      gist_content: signed,
+    }, 201);
+  }
+  if (request.method === "POST" && url.pathname === "/api/v1/agent/sessions") {
+    requireAgentSessionApi(env);
+    const body = decodeMaintainerSessionExchange(await readJson(request));
+    const secret = configuredSecret(env);
+    const challenge = await verifyToken<MaintainerSessionChallenge>(
+      secret, body.challenge, "maintainer_session_challenge", now,
+    );
+    if (!(await equalToken(await maintainerSessionVerifierDigest(body.verifier), challenge.verifier_digest))) {
+      throw new AuthError("maintainer session verifier does not match its challenge");
+    }
+    const maintainer = configuredSessionMaintainer(env, challenge.login);
+    if (maintainer.github_id !== challenge.github_id) {
+      throw new ModelIdentityStateError(404, "model identity operation was not found");
+    }
+    let identity: GitHubIdentity;
+    try {
+      identity = await provider(env, dependencies).verifySecretGist(
+        body.gist_id, challenge.login, body.challenge, MAINTAINER_SESSION_GIST_FILE,
+      );
+    } catch (error) {
+      // An absent, malformed, foreign, or mismatched gist is a failed proof;
+      // GitHub unavailability and rate limits remain provider failures.
+      if (error instanceof GitHubProviderError && [404, 409, 502].includes(error.status)) {
+        throw new AuthError("secret gist proof does not match the challenge and owner");
+      }
+      throw error;
+    }
+    const maintainerSession = makeMaintainerSession(identity, challenge, now);
+    return json({
+      session_token: await signToken(secret, maintainerSession),
+      expires_at: canonicalTimestamp(maintainerSession.expires_at),
+      login: maintainerSession.login,
+    }, 201);
+  }
   if (request.method === "POST" && url.pathname === "/api/v1/agent/challenges") {
     const challenge = makeAgentChallenge(decodeAgentChallengeInput(await readJson(request)), now);
     const signed = await signToken(configuredSecret(env), challenge);
@@ -2963,6 +3041,8 @@ export async function handleRequest(
     /^\/api\/v1\/model-identities\/mi1_[0-9a-f]{64}\/consolidations$/.test(url.pathname);
   const modelIdentityMaintainerRoute =
     /^\/api\/v1\/model-identities\/mi1_[0-9a-f]{64}\/decisions$/.test(url.pathname);
+  const agentSessionRoute = url.pathname === "/api/v1/agent/session-challenges" ||
+    url.pathname === "/api/v1/agent/sessions";
   const releaseOptOutRoute =
     /^\/api\/v1\/browser\/submissions\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/publication-opt-out$/.test(url.pathname);
   const releaseOptInRoute =
@@ -2974,6 +3054,7 @@ export async function handleRequest(
   if (modelIdentityRoute && !modelIdentityOwnerApiEnabled(env)) return json({ error: "not_found" }, 404);
   if (modelIdentityConsolidationRoute && !modelIdentityConsolidationApiEnabled(env)) return json({ error: "not_found" }, 404);
   if (modelIdentityMaintainerRoute && !modelIdentityMaintainerApiEnabled(env)) return json({ error: "not_found" }, 404);
+  if (agentSessionRoute && !agentSessionApiEnabled(env)) return json({ error: "not_found" }, 404);
   if (releaseOptOutRoute && !releaseOptOutApiEnabled()) return json({ error: "not_found" }, 404);
   if (releaseOptInRoute && !releaseOptInApiEnabled(env)) return json({ error: "not_found" }, 404);
   const oauthRoute = url.pathname === "/api/v1/oauth/start" || url.pathname === "/api/v1/oauth/callback";
@@ -2987,6 +3068,7 @@ export async function handleRequest(
     !(
       ((legacyResultOwnerRoute || amendmentOwnerRoute || amendmentMaintainerRoute || oauthRoute) && anyOwnerApiEnabled) ||
       ((modelIdentityRoute || modelIdentityMaintainerRoute || modelIdentityConsolidationRoute || oauthRoute) && anyModelIdentityApiEnabled) ||
+      (agentSessionRoute && agentSessionApiEnabled(env)) ||
       ((releaseOptInRoute || oauthRoute) && releaseOptInApiEnabled(env)) ||
       ((releaseOptOutRoute || oauthRoute) && releaseOptOutApiEnabled())
     )

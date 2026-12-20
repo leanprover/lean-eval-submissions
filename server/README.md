@@ -2,9 +2,9 @@
 
 This directory contains the Cloudflare Worker that will replace GitHub Issues
 as the submission intake boundary. The tracked production configuration
-enables durable server intake and the model-identity owner and maintainer
-APIs, with exactly the reviewed maintainer identity in
-`MODEL_IDENTITY_MAINTAINERS`. Every other public lifecycle gate, including
+enables durable server intake, the model-identity owner and maintainer
+APIs, and the headless maintainer session routes, with exactly the reviewed
+maintainer identity in `MODEL_IDENTITY_MAINTAINERS`. Every other public lifecycle gate, including
 model consolidation, is off and `RESULT_AMENDMENT_MAINTAINERS` is empty until a
 separate reviewed configuration change restores them. Staging keeps both
 surfaces disabled. The emergency rollback posture sets
@@ -158,6 +158,13 @@ means it could not read the exact commit. A `422` remains visible as
   same-origin session is signed by the Worker.
 - `POST /api/v1/browser/submission-grants` allocates a signed, expiring,
   single-use UUIDv7 grant; `POST /api/v1/browser/submissions` consumes it.
+- `POST /api/v1/agent/session-challenges` and `POST /api/v1/agent/sessions`
+  let a configured model-identity maintainer exchange a secret-gist proof and
+  a client-held verifier for a ten-minute Bearer session, without a browser
+  or a submission. They have their own exact-`true`
+  `AGENT_SESSION_API_ENABLED` flag, which takes effect only while the model
+  identity maintainer API is effective; see
+  [`../docs/model-identity-owner-api.md`](../docs/model-identity-owner-api.md).
 - `POST /api/v1/agent/challenges` binds an asserted lowercase login, secret
   gist ID, repository, exact commit, prescribed tag, expiry, nonce, and
   preallocated UUIDv7s. `POST /api/v1/agent/submissions` requires the private

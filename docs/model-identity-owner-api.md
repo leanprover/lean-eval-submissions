@@ -56,6 +56,60 @@ owner gate and exact State contract are also effective. All three flags remain
 `477956`; the consolidation flag remains `false`. Consolidation is not part of
 this launch and must not be exercised as a launch test.
 
+## Headless maintainer sessions
+
+An unattended operator holding the maintainer's GitHub credentials can obtain
+a maintainer session without a browser. The exchange reuses the secret-gist
+proof of the agent submission lane, but its tokens are single-purpose: a
+submission challenge is never accepted as a session challenge, and the
+reverse also fails.
+
+1. `POST /api/v1/agent/session-challenges` with
+   `{ "login": ..., "verifier_digest": ... }`, where `verifier_digest` is the
+   lowercase SHA-256 hex digest of a fresh, client-held 43 to 128 character
+   base64url verifier. The login must be a configured maintainer; any other
+   login is answered `404`. The response carries a signed
+   `maintainer_session_challenge` bound to that maintainer's exact
+   `(github_id, login)` pair and the verifier digest, valid for ten minutes,
+   with `gist_file` `lean-eval-maintainer-session.txt` and the exact
+   `gist_content`.
+2. The operator creates a secret gist containing only that file with exactly
+   that content.
+3. `POST /api/v1/agent/sessions` with
+   `{ "challenge": ..., "gist_id": ..., "verifier": ... }`. The Worker checks
+   the challenge signature, kind and expiry, the verifier against its digest,
+   and that the pair is still configured. It then reads the gist anonymously
+   and requires `public: false`, an owner with the bound numeric ID and login,
+   and an untruncated `lean-eval-maintainer-session.txt` equal to the
+   challenge. A mismatch is `401 authentication_failed`; GitHub unavailability
+   remains `503`. Success returns `201` with a signed `maintainer_session`
+   (`session_token`, `expires_at`, `login`) valid for ten minutes.
+
+The session token is a Bearer user session with the same `(github_id, login)`
+pair as an OAuth session, so the decision route authorizes it through the
+unchanged maintainer check. The verifier means that someone who reads the
+unlisted gist cannot exchange it. A challenge is not single-use: within its ten
+minutes, its holder can exchange it again while the gist exists. That only
+yields another ten-minute session for the same maintainer.
+
+`AGENT_SESSION_API_ENABLED` is an exact-`true` flag that takes effect only
+while the maintainer API above is effective. Every all-false recovery posture
+therefore turns these routes off as well. While off, both routes answer `404`.
+They do not depend on or enable submission intake, and use the same per-route
+API rate limit as other agent routes. Tracked staging sets the flag `false`;
+tracked production sets it `true`, so a reviewed production deployment of the
+tracked configuration enables it.
+
+`scripts/maintainer_session.py` performs the whole exchange with the `gh` CLI
+(which needs the `gist` scope), deletes the gist afterwards, and prints only
+the session token. `scripts/model_identity_decision.py` then records one
+decision with a fresh UUIDv7 `Idempotency-Key`:
+
+```bash
+export LEAN_EVAL_SESSION="$(python3 scripts/maintainer_session.py)"
+python3 scripts/model_identity_decision.py mi1_<64 hex digits> approve
+```
+
 ## Bounded launch smoke
 
 The completion-plan smoke for this surface is limited to:

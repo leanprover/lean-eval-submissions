@@ -427,6 +427,44 @@ export function decodeChallengeSubmission(value: unknown): {
   };
 }
 
+const VERIFIER = /^[A-Za-z0-9_-]{43,128}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+export function decodeMaintainerSessionChallengeInput(value: unknown): {
+  login: string;
+  verifier_digest: string;
+} {
+  const data = object(value, "maintainer session challenge");
+  exactFields(data, ["login", "verifier_digest"], [], "maintainer session challenge");
+  if (typeof data.login !== "string" || !LOGIN.test(data.login)) {
+    throw new ApiDecodeError("login must be canonical lowercase GitHub login");
+  }
+  if (typeof data.verifier_digest !== "string" || !SHA256_HEX.test(data.verifier_digest)) {
+    throw new ApiDecodeError("verifier_digest must be a lowercase SHA-256 hex digest");
+  }
+  return { login: data.login, verifier_digest: data.verifier_digest };
+}
+
+export function decodeMaintainerSessionExchange(value: unknown): {
+  challenge: string;
+  gist_id: string;
+  verifier: string;
+} {
+  const data = object(value, "maintainer session exchange");
+  exactFields(data, ["challenge", "gist_id", "verifier"], [], "maintainer session exchange");
+  if (typeof data.gist_id !== "string" || !GIST_ID.test(data.gist_id)) {
+    throw new ApiDecodeError("gist_id is not canonical");
+  }
+  if (typeof data.verifier !== "string" || !VERIFIER.test(data.verifier)) {
+    throw new ApiDecodeError("verifier must be 43 to 128 base64url characters");
+  }
+  return {
+    challenge: boundedString(data.challenge, "challenge", 8192),
+    gist_id: data.gist_id,
+    verifier: data.verifier,
+  };
+}
+
 export function decodeBrowserSubmission(value: unknown): {
   grant: string;
   submission: IntakeSubmissionInput;

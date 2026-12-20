@@ -8,8 +8,18 @@ const NONCE = /^[A-Za-z0-9_-]{43}$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const GIST_ID = /^[0-9a-f]{5,64}$/;
+const DIGEST = /^[0-9a-f]{64}$/;
+/** Lifetime of a headless maintainer session challenge and of the session it yields. */
+export const MAINTAINER_SESSION_TTL_SECONDS = 600;
 
-type TokenKind = "agent_challenge" | "agent_session" | "browser_session" | "oauth_state" | "submission_grant";
+type TokenKind =
+  | "agent_challenge"
+  | "agent_session"
+  | "browser_session"
+  | "maintainer_session"
+  | "maintainer_session_challenge"
+  | "oauth_state"
+  | "submission_grant";
 
 export type OAuthState = Readonly<{
   kind: "oauth_state";
@@ -38,7 +48,20 @@ export type AgentSession = Readonly<{
   expires_at: number;
 }>;
 
-export type UserSession = BrowserSession | AgentSession;
+/**
+ * A short-lived session minted from a secret-gist proof by a configured
+ * maintainer. It carries no submission or source binding.
+ */
+export type MaintainerSession = Readonly<{
+  kind: "maintainer_session";
+  login: string;
+  github_id: number;
+  proof_kind: "secret_gist_maintainer_v1";
+  issued_at: number;
+  expires_at: number;
+}>;
+
+export type UserSession = BrowserSession | AgentSession | MaintainerSession;
 
 export type SubmissionGrant = Readonly<{
   kind: "submission_grant";
@@ -66,7 +89,29 @@ export type AgentChallenge = Readonly<{
   expires_at: number;
 }>;
 
-export type SignedPayload = OAuthState | BrowserSession | AgentSession | SubmissionGrant | AgentChallenge;
+/**
+ * A challenge for the session-only maintainer lane. `verifier_digest` binds the
+ * exchange to a client-held verifier, so the gist content alone cannot be
+ * exchanged by anyone else who reads the unlisted gist.
+ */
+export type MaintainerSessionChallenge = Readonly<{
+  kind: "maintainer_session_challenge";
+  login: string;
+  github_id: number;
+  verifier_digest: string;
+  nonce: string;
+  issued_at: number;
+  expires_at: number;
+}>;
+
+export type SignedPayload =
+  | OAuthState
+  | BrowserSession
+  | AgentSession
+  | MaintainerSession
+  | SubmissionGrant
+  | AgentChallenge
+  | MaintainerSessionChallenge;
 
 export class AuthError extends Error {
   constructor(message: string) {
@@ -126,6 +171,16 @@ const FIELDS: Readonly<Record<TokenKind, readonly string[]>> = {
     "source_commit",
     "source_repository",
   ],
+  maintainer_session: ["expires_at", "github_id", "issued_at", "kind", "login", "proof_kind"],
+  maintainer_session_challenge: [
+    "expires_at",
+    "github_id",
+    "issued_at",
+    "kind",
+    "login",
+    "nonce",
+    "verifier_digest",
+  ],
   submission_grant: [
     "expires_at",
     "issued_at",
@@ -171,6 +226,12 @@ function validatePayload(value: unknown, expectedKind: TokenKind, now: number): 
   ) {
     throw new AuthError("token is expired or has invalid timing");
   }
+  if (
+    (expectedKind === "maintainer_session" || expectedKind === "maintainer_session_challenge") &&
+    payload.expires_at - payload.issued_at > MAINTAINER_SESSION_TTL_SECONDS
+  ) {
+    throw new AuthError("token is expired or has invalid timing");
+  }
   for (const field of ["metadata_event_id", "nonce_event_id", "submission_id"] as const) {
     if (field in payload && (typeof payload[field] !== "string" || !isUuidV7(payload[field]))) {
       throw new AuthError(`token ${field} is invalid`);
@@ -183,7 +244,12 @@ function validatePayload(value: unknown, expectedKind: TokenKind, now: number): 
     throw new AuthError("token login is invalid");
   }
   if (
-    (expectedKind === "browser_session" || expectedKind === "agent_session") &&
+    (
+      expectedKind === "browser_session" ||
+      expectedKind === "agent_session" ||
+      expectedKind === "maintainer_session" ||
+      expectedKind === "maintainer_session_challenge"
+    ) &&
     (typeof payload.github_id !== "number" || !Number.isSafeInteger(payload.github_id) || payload.github_id < 1)
   ) {
     throw new AuthError("token GitHub identity is invalid");
@@ -198,6 +264,15 @@ function validatePayload(value: unknown, expectedKind: TokenKind, now: number): 
     ) {
       throw new AuthError("agent session source proof is invalid");
     }
+  }
+  if (expectedKind === "maintainer_session" && payload.proof_kind !== "secret_gist_maintainer_v1") {
+    throw new AuthError("maintainer session proof is invalid");
+  }
+  if (
+    expectedKind === "maintainer_session_challenge" &&
+    (typeof payload.verifier_digest !== "string" || !DIGEST.test(payload.verifier_digest))
+  ) {
+    throw new AuthError("token verifier digest is invalid");
   }
   if (expectedKind === "agent_challenge") {
     if (typeof payload.source_repository !== "string" || !REPOSITORY.test(payload.source_repository)) {
@@ -261,16 +336,14 @@ export async function verifyUserSession(
       nowSeconds,
     );
   } catch (browserError) {
-    try {
-      return await verifyToken<AgentSession>(
-        secret,
-        token,
-        "agent_session",
-        nowSeconds,
-      );
-    } catch {
-      throw browserError;
+    for (const kind of ["agent_session", "maintainer_session"] as const) {
+      try {
+        return await verifyToken<AgentSession | MaintainerSession>(secret, token, kind, nowSeconds);
+      } catch {
+        // Report the browser-session error below; it is the primary lane.
+      }
     }
+    throw browserError;
   }
 }
 
@@ -291,6 +364,48 @@ export function makeAgentSession(
     proof_kind: "secret_gist_tag_source_commit_v1",
     issued_at: nowSeconds,
     expires_at: nowSeconds + 3600,
+  };
+}
+
+/** Lowercase SHA-256 hex digest of a client-held maintainer session verifier (as in PKCE S256). */
+export async function maintainerSessionVerifierDigest(verifier: string): Promise<string> {
+  const bytes = new TextEncoder().encode(verifier);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function makeMaintainerSessionChallenge(
+  maintainer: Readonly<{ github_id: number; login: string }>,
+  verifierDigest: string,
+  nowSeconds: number,
+): MaintainerSessionChallenge {
+  if (!DIGEST.test(verifierDigest)) throw new AuthError("maintainer session verifier digest is invalid");
+  return {
+    kind: "maintainer_session_challenge",
+    login: maintainer.login,
+    github_id: maintainer.github_id,
+    verifier_digest: verifierDigest,
+    nonce: randomNonce(),
+    issued_at: nowSeconds,
+    expires_at: nowSeconds + MAINTAINER_SESSION_TTL_SECONDS,
+  };
+}
+
+export function makeMaintainerSession(
+  identity: Readonly<{ id: number; login: string }>,
+  challenge: MaintainerSessionChallenge,
+  nowSeconds: number,
+): MaintainerSession {
+  if (identity.login !== challenge.login || identity.id !== challenge.github_id) {
+    throw new AuthError("maintainer proof identity does not match its challenge");
+  }
+  return {
+    kind: "maintainer_session",
+    login: identity.login,
+    github_id: identity.id,
+    proof_kind: "secret_gist_maintainer_v1",
+    issued_at: nowSeconds,
+    expires_at: nowSeconds + MAINTAINER_SESSION_TTL_SECONDS,
   };
 }
 
