@@ -1725,6 +1725,27 @@
         "ref": "b3f22ca67467e14c0a461ad45da19072034babb7",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-20T16:27:34Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a293f1-72a1-7875-889e-45aaa252fbaa"
+      },
+      "problem_id": "annals_symplectic_monodromy",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_dc3680479c415e2a0cbedc3aabcc3d33713b9b902943f82715d15996d22d21ca",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "ed76666d40ce8342907d3a71fadc013a89115957",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
