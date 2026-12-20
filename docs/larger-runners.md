@@ -92,14 +92,17 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
 - BAIF is unhealthy when no standard BAIF runner is online, when a standard
   attempt has waited 15 minutes while a standard BAIF runner is online and
   idle (jobs are not being picked up), or when a standard attempt has waited
-  6.5 hours, longer than a standard evaluation may run (a slot is stuck).
-  When every standard BAIF runner is busy and the queue is shorter than that,
-  the summary reports BAIF as saturated, not unhealthy, and attempts keep
-  waiting for BAIF: GitHub-hosted runners lack the memory larger evaluations
-  need. Without a runner-admin token the watchdog cannot see busy runners and
-  treats any 15-minute wait as unhealthy.
+  6.5 hours and some busy standard runner is not running an evaluation that
+  started within the last 6.5 hours (a slot is stuck past the standard time
+  limit). When every standard BAIF runner is busy with evaluations, the
+  summary reports BAIF as saturated, not unhealthy, and attempts keep waiting
+  for BAIF however deep the queue: GitHub-hosted runners lack the memory
+  larger evaluations need. Without a runner-admin token the watchdog cannot
+  see busy runners and treats any 15-minute wait as unhealthy.
 - Under `baif`, when BAIF is unhealthy and a second look a minute later
-  agrees, it sets `baif-degraded`; under `baif-degraded` it sets `baif` again
+  agrees (re-reading only the variable, the runners and the long-queued jobs,
+  and doing nothing that tick if the variable changed), it sets
+  `baif-degraded`; under `baif-degraded` it sets `baif` again
   once BAIF is healthy, a standard BAIF runner is idle and the variable has
   been unchanged for 30 minutes. It re-reads the variable just before writing,
   so a concurrent human change wins. Each change is recorded in the incident
