@@ -65,18 +65,47 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result.queued, [(1, "standard", 5)])
         self.assertEqual(result.health, "healthy")
 
-    def test_standard_queued_too_long_falls_back_and_reroutes(self) -> None:
-        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
-        result = plan(NOW, "baif", [queued_run(1, "standard", 16)], busy, True)
+    def test_standard_queued_too_long_beside_an_idle_runner_falls_back_and_reroutes(self) -> None:
+        one_idle = [runner("lean-eval-baif-standard", busy=True), runner("lean-eval-baif-standard"),
+                    runner("lean-eval-baif-large", busy=True)]
+        self.assertIsNone(plan(NOW, "baif", [queued_run(1, "standard", 14)], one_idle, True).set_pool)
+        result = plan(NOW, "baif", [queued_run(1, "standard", 16)], one_idle, True)
         self.assertEqual(result.set_pool, "baif-degraded")
         self.assertEqual(result.reroute, [Action(1, 1, "standard", 10, 11)])
+        self.assertIn("unhealthy", result.health)
+        self.assertIn("idle", result.health)
 
-    def test_no_online_runner_falls_back_without_waiting(self) -> None:
-        offline = [runner("lean-eval-baif-standard", status="offline")]
+    def test_busy_runners_with_a_long_queue_are_saturated_not_unhealthy(self) -> None:
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2 + [runner("lean-eval-baif-large", busy=True)]
+        runs = [queued_run(1, "standard", 180), queued_run(2, "standard", 20), queued_run(3, "large", 60)]
+        result = plan(NOW, "baif", runs, busy, True)
+        self.assertIsNone(result.set_pool)
+        self.assertIsNone(result.flip_needed)
+        self.assertEqual((result.cancel, result.reroute), ([], []))
+        self.assertTrue(result.health.startswith("saturated: "), result.health)
+        self.assertNotIn("unhealthy", result.health)
+        self.assertIn("all 2 standard BAIF runners are busy", result.health)
+        self.assertIn("180 minutes", result.health)
+        self.assertIn("Saturation is not an outage", watchdog.summary(REPOSITORY, "baif", result, []))
+        # A short queue behind busy runners is simply healthy.
+        self.assertEqual(plan(NOW, "baif", [queued_run(1, "standard", 5)], busy, True).health, "healthy")
+
+    def test_busy_runners_past_the_standard_time_limit_are_unhealthy(self) -> None:
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
+        self.assertIsNone(plan(NOW, "baif", [queued_run(1, "standard", 389)], busy, True).set_pool)
+        result = plan(NOW, "baif", [queued_run(1, "standard", 391)], busy, True)
+        self.assertEqual(result.set_pool, "baif-degraded")
+        self.assertEqual(ids(result.reroute), [(1, 1, "standard")])
+        self.assertIn("longer than a standard evaluation may run", result.health)
+
+    def test_no_online_standard_runner_falls_back_without_waiting(self) -> None:
+        offline = [runner("lean-eval-baif-standard", status="offline")] * 2 + [runner("lean-eval-baif-large")]
         result = plan(NOW, "baif", [queued_run(1, "standard", 1)], offline, True)
         self.assertEqual(result.set_pool, "baif-degraded")
         self.assertEqual(ids(result.reroute), [(1, 1, "standard")])
-        self.assertIn("no BAIF runner is online", result.health)
+        self.assertIn("no standard BAIF runner is online", result.health)
+        # Also with nothing queued.
+        self.assertEqual(plan(NOW, "baif", [], [], True).set_pool, "baif-degraded")
 
     def test_without_admin_token_asks_an_operator_instead_of_flipping(self) -> None:
         result = plan(NOW, "baif", [queued_run(1, "standard", 30)], None, False)
@@ -377,6 +406,25 @@ class ExecuteTests(unittest.TestCase):
                 code = watchdog.main(["--repository", REPOSITORY, "--full", "--full-scan-marker", str(marker)])
             self.assertEqual(code, 0)
             self.assertTrue(marker.is_file())
+
+    def test_degrading_needs_a_second_look_to_agree(self) -> None:
+        from unittest import mock
+        degrade = watchdog.Plan(pool="baif-degraded", set_pool="baif-degraded")
+        stay = watchdog.Plan(pool="baif")
+        for plans, sleeps, executed in (([stay], [], stay), ([degrade, stay], [watchdog.CONFIRM_SECONDS], stay),
+                                        ([degrade, degrade], [watchdog.CONFIRM_SECONDS], degrade)):
+            slept: list[float] = []
+            with mock.patch.object(watchdog.GitHub, "full_scan_due", return_value=False), \
+                    mock.patch.object(watchdog.GitHub, "pool_state", return_value=("baif", LONG_AGO)), \
+                    mock.patch.object(watchdog.GitHub, "runs", return_value=[]) as runs, \
+                    mock.patch.object(watchdog.GitHub, "runners", return_value=IDLE), \
+                    mock.patch.object(watchdog, "plan", side_effect=plans), \
+                    mock.patch.object(watchdog, "execute", return_value=[]) as execute, \
+                    mock.patch("builtins.print"):
+                self.assertEqual(watchdog.main(["--repository", REPOSITORY], sleep=slept.append), 0)
+            self.assertEqual(slept, sleeps)
+            self.assertEqual(runs.call_count, len(plans))
+            self.assertIs(execute.call_args.args[1], executed)
 
     def test_missing_admin_token_never_lists_runners(self) -> None:
         github = watchdog.GitHub(REPOSITORY, None, runner=FakeGh({}))

@@ -7,13 +7,20 @@ submission content. Each tick:
 
 1. Reports BAIF runner availability (when a runner-admin token is configured)
    and the age of every evaluation job queued on a BAIF label.
-2. Health: BAIF is unhealthy when a standard attempt has been queued on it
-   for more than 15 minutes, or when no BAIF runner is online at all. Under
-   `EVALUATE_RUNNER_POOL=baif` the watchdog then sets the variable to
-   `baif-degraded` (standard attempts on GitHub-hosted runners, large attempts
-   held). Under `baif-degraded` it sets `baif` again once BAIF is healthy, a
-   standard BAIF runner is idle, and the variable has not changed for 30
-   minutes, so saturation overflows to GitHub-hosted runners without flapping.
+2. Health: BAIF is unhealthy when no standard BAIF runner is online, when a
+   standard attempt has been queued on it for more than 15 minutes while a
+   standard BAIF runner is online and idle (jobs are not being picked up), or
+   when a standard attempt has been queued for longer than a standard
+   evaluation may run (some slot is stuck). Every standard runner busy with a
+   shorter queue is saturation, not an outage: attempts keep waiting for BAIF,
+   whose runners have the memory large evaluations need. Without runner data
+   the watchdog cannot tell the two apart and treats a 15-minute queue as
+   unhealthy. Under `EVALUATE_RUNNER_POOL=baif` an unhealthy BAIF makes the
+   watchdog set the variable to `baif-degraded` (standard attempts on
+   GitHub-hosted runners, large attempts held), after a second look a minute
+   later agrees, since a slot between two jobs briefly looks idle. Under
+   `baif-degraded` it sets `baif` again once BAIF is healthy, a standard BAIF
+   runner is idle, and the variable has not changed for 30 minutes.
    Values compare case-insensitively, as GitHub expressions do. Any value other
    than `baif` and `baif-degraded` is a human decision and is never changed,
    and the variable is re-read just before writing it so that a concurrent
@@ -82,6 +89,12 @@ HOLD_STEP = "Hold for infrastructure retry"
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 
 STANDARD_QUEUE_LIMIT = dt.timedelta(minutes=15)
+# Standard evaluations stop after 360 minutes (BAIF slots enforce 370 from job
+# start), so with every slot busy the oldest queued attempt gets one within
+# about this long unless a slot is stuck.
+STANDARD_SATURATED_QUEUE_LIMIT = dt.timedelta(minutes=390)
+# Delay before re-observing a planned degradation.
+CONFIRM_SECONDS = 60
 LARGE_QUEUE_LIMIT = dt.timedelta(hours=2)
 LARGE_QUEUE_HARD_LIMIT = dt.timedelta(hours=20)
 # Original attempt plus two infrastructure retries.
@@ -210,15 +223,31 @@ def plan(now: dt.datetime, pool: str, runs: list[Run], runners: list[dict] | Non
                 result.queued.append((run.id, tier, int(age.total_seconds() // 60)))
 
     counts = result.runners
-    online = None if counts is None else sum(value["online"] for value in counts.values())
-    stuck = any(tier == "standard" and age > STANDARD_QUEUE_LIMIT for _, _, tier, age in queued)
+    standard = None if counts is None else counts["lean-eval-baif-standard"]
+    wait = max((age for _, _, tier, age in queued if tier == "standard"), default=None)
+    waiting = wait is not None and wait > STANDARD_QUEUE_LIMIT
     reasons = []
-    if stuck:
-        reasons.append("a standard attempt has waited more than 15 minutes for a BAIF runner")
-    if online == 0:
-        reasons.append("no BAIF runner is online")
-    result.health = "unhealthy: " + "; ".join(reasons) if reasons else (
-        "healthy" if online else "unknown (no runner-admin token)")
+    saturated = None
+    if standard is None:
+        if waiting:
+            reasons.append("a standard attempt has waited more than 15 minutes for a BAIF runner")
+    elif standard["online"] == 0:
+        reasons.append("no standard BAIF runner is online")
+    elif wait is not None and wait > STANDARD_SATURATED_QUEUE_LIMIT:
+        reasons.append(f"a standard attempt has waited {int(wait.total_seconds() // 60)} minutes "
+                       "for a BAIF runner, longer than a standard evaluation may run")
+    elif waiting and standard["online"] > standard["busy"]:
+        reasons.append("a standard attempt has waited more than 15 minutes while a standard "
+                       "BAIF runner is idle")
+    elif waiting:
+        saturated = (f"all {standard['online']} standard BAIF runners are busy and a standard "
+                     f"attempt has queued {int(wait.total_seconds() // 60)} minutes")
+    if reasons:
+        result.health = "unhealthy: " + "; ".join(reasons)
+    elif saturated:
+        result.health = "saturated: " + saturated
+    else:
+        result.health = "healthy" if standard is not None else "unknown (no runner-admin token)"
 
     effective = pool
     if pool == "baif" and reasons:
@@ -533,6 +562,8 @@ def summary(repository: str, original_pool: str, result: Plan, outcomes: list[st
              f"`{VARIABLE}`: `{original_pool or 'unset'}`"
              + (f" -> `{result.set_pool}`" if result.set_pool else ""),
              f"BAIF health: {result.health}", ""]
+    if result.health.startswith("saturated"):
+        lines += ["Saturation is not an outage: standard attempts keep waiting for BAIF.", ""]
     if result.runners is None:
         lines.append("BAIF runners: unknown (no runner-admin token configured)")
     else:
@@ -579,7 +610,7 @@ def execute(github: GitHub, result: Plan, original_pool: str, owner: str,
     return outcomes
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--pool", default="")
@@ -601,8 +632,18 @@ def main(argv: list[str] | None = None) -> int:
     # value since before an attempt started, that attempt cannot be queued
     # there. Without the variable's history every unfinished run is read.
     cutoff = updated if state is not None and pool.lower() != "baif" and updated else None
-    runs = github.runs(now - REPORT_WINDOW, now, full, cutoff)
-    result = plan(now, pool, runs, github.runners(), state is not None, updated, full)
+
+    def observe() -> Plan:
+        at = dt.datetime.now(dt.timezone.utc)
+        runs = github.runs(at - REPORT_WINDOW, at, full, cutoff)
+        return plan(at, pool, runs, github.runners(), state is not None, updated, full)
+
+    result = observe()
+    if result.set_pool == "baif-degraded":
+        # A slot between two jobs briefly looks idle, and a runner briefly
+        # offline while it restarts: degrade only if a second look agrees.
+        sleep(CONFIRM_SECONDS)
+        result = observe()
     outcomes = execute(github, result, pool, args.owner)
     report = summary(args.repository, pool, result, outcomes)
     print(report)
