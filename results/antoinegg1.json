@@ -791,6 +791,36 @@
         "ref": "5e189c3be7b10651ea6146ddda95a81749e07b2f",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-20T13:51:01Z",
+      "benchmark_commit": "43ad9ce723da862aaa5e259d16c9e3dffb49fd90",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a292af-49f9-777f-a7bc-6d578b622128"
+      },
+      "problem_id": "watanabe_four_dim_smale_disproof",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "cost_usd": 1892.12,
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator + mechanical NanoDa stack-depth equivalence refactor",
+        "human_involvement": "Machine-written Lean proof produced by Humanfia's LOT orchestrator, followed by a targeted 2-file (+20/-29 lines) mechanical equivalence refactor preserving all mathematical content and public theorem signatures so bundled NanoDa passes within its 16 MiB worker stack; humans built the orchestrator and operated verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (168 sessions, 11.73h wall clock, list API cost USD 1,892.12). Builds on Mathlib and pinned lean-pool (663 Lean files; 96,695 lines; import-closure submission export with NOTICE). Includes a targeted 2-file (+20/-29 lines, net -9 lines) mechanical equivalence refactor in Submission/Obl/Surgery__localizedTetrahedronTori/CylinderPeriod.lean and Submission/Obl/Surgery__cutTorusClutchingPeriod/Panels/ChartIntegral.lean (rewriting three edgeWedge evaluations via edgeWedge_apply and specializing continuous evaluation to concrete Total, preserving all mathematical content and public theorem signatures with zero new axioms or options) to prevent bundled NanoDa's reduce_proj/WHNF expansion of 18!-element alternatization sums from overflowing its 16 MiB worker thread stack. Verified independently from cold Submission build on Lean v4.36.0 + Mathlib fc4f59e5 via official lake test (WorkspaceTest -> lake comparator inside bwrap with bundled nanoda_bin v0.4.17, 16 MiB stack, 4 threads, and Lean default kernel): ACCEPTED (exit 0, 102,985 declarations, 3,741s cold build+check, 45.8s standalone nanoda_bin, 14.53 GiB peak cgroup RAM, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 42210.6
+      },
+      "result_id": "r2_84eb7ebb971a9574d2f03713aad4b24bb972858f33977d9a0b52baa1997b651f",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "594ad6a5261eaa3caae4e3106a4e4a7d9eb52775",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
