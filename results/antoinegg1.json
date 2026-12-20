@@ -764,6 +764,33 @@
         "ref": "04ee9ade6186e8918eab29abd39ca04c49243fed",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-20T11:59:10Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a28dba-5281-75d7-987e-f33b1c2a9553"
+      },
+      "problem_id": "poincare_3d_smooth",
+      "production_metadata": {
+        "component_models": [
+          "Claude Opus 5.5"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Bridge to Apache-2.0 DifferentialGeometry Lean library + mechanical v4.36.0 port",
+        "human_involvement": "Human-developed Lean differential geometry library bridged to Lean-Eval statement, packaged, and verified locally with Lean-Eval comparator and NanoDa",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for consistency with prior Humanfia lean-eval submissions (not a model list). One-line bridge Submission.poincare_3d_smooth := DifferentialGeometry.Topology.smooth_poincare_conjecture M from an Apache-2.0 Lean library of differential geometry formalizing Perelman's Ricci flow with surgery proof (authors: Yuan Liao, Ziyang Qin, Jui-Hui Chung, Ayush Khaitan, Zhengyang Zhang, Hongzhou Lin, Zijian Zhang, Ligeng Zhu, Peng Lu, Bennett Chow). Import closure of 11360 library files packaged as 6381 files under Submission/DG/ with full LICENSE/NOTICE/CITATION.cff in LICENSES/differential-geometry/. Proof of #2150 mechanically ported to Lean v4.36.0 + Mathlib fc4f59e5 by Claude Opus 5.5 (800 files carry small pin-compatibility edits; zero sorry/axioms; Submission.lean byte-identical to #2150). Verified locally with Lean-Eval comparator + NanoDa in a 16-CPU/32 GB sandbox (5h08m; accepted; previously submitted as #2249 after issue intake closed)."
+      },
+      "result_id": "r2_ffd1f084d6d2f8047881fe43f594676a1d1614f7974f6861b6dc751d3f2c7454",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "5e189c3be7b10651ea6146ddda95a81749e07b2f",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
