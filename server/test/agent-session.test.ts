@@ -3,11 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   makeAgentChallenge,
   makeAgentSession,
+  makeMaintainerSession,
+  makeMaintainerSessionChallenge,
   signToken,
   verifyToken,
   verifyUserSession,
   type AgentSession,
   type BrowserSession,
+  type MaintainerSession,
+  type MaintainerSessionChallenge,
 } from "../src/auth";
 
 const NOW = 1_800_000_000;
@@ -66,5 +70,44 @@ describe("source-bound agent sessions", () => {
       "agent_session",
       NOW,
     )).rejects.toThrow(/source proof/);
+  });
+});
+
+describe("headless maintainer sessions", () => {
+  const maintainer = { github_id: 42, login: "owner" };
+  const digest = "d".repeat(64);
+
+  it("accepts a maintainer session as a user session and nothing else as one", async () => {
+    const sessionChallenge = makeMaintainerSessionChallenge(maintainer, digest, NOW);
+    const session = makeMaintainerSession({ id: 42, login: "owner" }, sessionChallenge, NOW);
+    const sessionToken = await signToken(SECRET, session);
+    await expect(verifyUserSession(SECRET, sessionToken, NOW)).resolves.toEqual(session);
+    await expect(verifyToken<AgentSession>(SECRET, sessionToken, "agent_session", NOW)).rejects.toThrow(/fields/);
+    const challengeToken = await signToken(SECRET, sessionChallenge);
+    await expect(verifyUserSession(SECRET, challengeToken, NOW)).rejects.toThrow();
+    await expect(verifyToken(SECRET, challengeToken, "agent_challenge", NOW)).rejects.toThrow(/fields/);
+    await expect(verifyToken<MaintainerSessionChallenge>(SECRET, challengeToken, "maintainer_session_challenge", NOW))
+      .resolves.toEqual(sessionChallenge);
+    const submissionChallenge = await signToken(SECRET, challenge());
+    await expect(verifyToken(SECRET, submissionChallenge, "maintainer_session_challenge", NOW)).rejects.toThrow(/fields/);
+  });
+
+  it("caps both maintainer token kinds at ten minutes", async () => {
+    const challenge = makeMaintainerSessionChallenge(maintainer, digest, NOW);
+    expect(challenge.expires_at - challenge.issued_at).toBe(600);
+    const session = makeMaintainerSession({ id: 42, login: "owner" }, challenge, NOW);
+    expect(session.expires_at - session.issued_at).toBe(600);
+    const longSession: MaintainerSession = { ...session, expires_at: NOW + 601 };
+    await expect(verifyUserSession(SECRET, await signToken(SECRET, longSession), NOW)).rejects.toThrow();
+    const longChallenge: MaintainerSessionChallenge = { ...challenge, expires_at: NOW + 601 };
+    await expect(verifyToken(SECRET, await signToken(SECRET, longChallenge), "maintainer_session_challenge", NOW))
+      .rejects.toThrow(/timing/);
+  });
+
+  it("binds the session to the challenge's exact GitHub ID and login", () => {
+    const challenge = makeMaintainerSessionChallenge(maintainer, digest, NOW);
+    expect(() => makeMaintainerSession({ id: 43, login: "owner" }, challenge, NOW)).toThrow(/identity/);
+    expect(() => makeMaintainerSession({ id: 42, login: "other" }, challenge, NOW)).toThrow(/identity/);
+    expect(() => makeMaintainerSessionChallenge(maintainer, "D".repeat(64), NOW)).toThrow(/digest/);
   });
 });

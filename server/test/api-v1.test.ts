@@ -4820,3 +4820,284 @@ describe("authenticated legacy result owner routes", () => {
     expect(await conflict.json()).toEqual({ error: "idempotency_conflict" });
   });
 });
+
+describe("headless maintainer sessions", () => {
+  const modelId = `mi1_${"3".repeat(64)}`;
+  const verifier = "v".repeat(43);
+  const NOW_S = Math.floor(NOW_MS / 1000);
+  const sessionEnv: RuntimeEnv = {
+    ...ENV,
+    INTAKE_ENABLED: "false",
+    AGENT_SESSION_API_ENABLED: "true",
+    MODEL_IDENTITY_OWNER_API_ENABLED: "false",
+    MODEL_IDENTITY_MAINTAINER_API_ENABLED: "true",
+    MODEL_IDENTITY_CONSOLIDATION_API_ENABLED: "false",
+    MODEL_IDENTITY_MAINTAINERS: JSON.stringify([{ github_id: 42, login: "alice" }]),
+    MODEL_IDENTITY_STATE_CONTRACT_COMMIT: "f410468baefe0eb1e91ec131ded313f0ffad45f0",
+  };
+
+  async function sha256Hex(value: string): Promise<string> {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+    return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  type Gist = Readonly<{
+    public?: boolean;
+    owner?: Readonly<{ id: number; login: string }>;
+    files?: Record<string, Readonly<{ truncated: boolean; content: string }>>;
+  }>;
+
+  function gistProvider(gist: (challenge: string) => Gist | Response, challenge: () => string) {
+    const fetcher = vi.fn<typeof fetch>((input, init) => {
+      expect(input instanceof Request ? input.url : input.toString()).toBe("https://api.github.com/gists/abcde");
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      const value = gist(challenge());
+      return Promise.resolve(value instanceof Response ? value : Response.json(value));
+    });
+    return { fetcher, provider: new GitHubProvider(fetcher) };
+  }
+
+  function validGist(challenge: string): Gist {
+    return {
+      public: false,
+      owner: { id: 42, login: "Alice" },
+      files: { "lean-eval-maintainer-session.txt": { truncated: false, content: challenge } },
+    };
+  }
+
+  async function requestChallenge(env: RuntimeEnv = sessionEnv, login = "alice"): Promise<Response> {
+    return handleRequest(
+      jsonRequest("/api/v1/agent/session-challenges", { login, verifier_digest: await sha256Hex(verifier) }),
+      env,
+      LIFECYCLE,
+      { now: () => NOW_MS },
+    );
+  }
+
+  async function exchange(
+    challenge: string,
+    gist: (challenge: string) => Gist | Response,
+    options: Readonly<{ env?: RuntimeEnv; nowMs?: number; verifier?: string }> = {},
+  ): Promise<Response> {
+    const { provider } = gistProvider(gist, () => challenge);
+    return handleRequest(
+      jsonRequest("/api/v1/agent/sessions", {
+        challenge,
+        gist_id: "abcde",
+        verifier: options.verifier ?? verifier,
+      }),
+      options.env ?? sessionEnv,
+      LIFECYCLE,
+      { now: () => options.nowMs ?? NOW_MS + 30_000, provider },
+    );
+  }
+
+  async function issuedChallenge(): Promise<string> {
+    const response = await requestChallenge();
+    expect(response.status).toBe(201);
+    const body = await response.json<{ challenge: string; gist_content: string; gist_file: string; expires_at: string }>();
+    expect(body.gist_content).toBe(body.challenge);
+    expect(body.gist_file).toBe("lean-eval-maintainer-session.txt");
+    expect(body.expires_at).toBe(new Date((NOW_S + 600) * 1000).toISOString());
+    return body.challenge;
+  }
+
+  function decision(auth: string, eventId: string): Request {
+    return new Request(`https://submit.test/api/v1/model-identities/${modelId}/decisions`, {
+      method: "POST",
+      headers: { authorization: auth, "content-type": "application/json", "idempotency-key": eventId },
+      body: JSON.stringify({ decision: "approve" }),
+    });
+  }
+
+  it("keeps both routes dark unless its own gate and the maintainer API are effective", async () => {
+    const ungated: RuntimeEnv = { ...sessionEnv };
+    delete (ungated as { AGENT_SESSION_API_ENABLED?: string }).AGENT_SESSION_API_ENABLED;
+    for (const env of [
+      ungated,
+      { ...sessionEnv, AGENT_SESSION_API_ENABLED: "false" },
+      { ...sessionEnv, AGENT_SESSION_API_ENABLED: "TRUE" },
+      { ...sessionEnv, MODEL_IDENTITY_MAINTAINER_API_ENABLED: "false" },
+      { ...sessionEnv, MODEL_IDENTITY_MAINTAINERS: "[]" },
+      { ...sessionEnv, MODEL_IDENTITY_STATE_CONTRACT_COMMIT: "b".repeat(40) },
+      { ...ENV, INTAKE_ENABLED: "true" },
+    ] satisfies RuntimeEnv[]) {
+      const challenge = await requestChallenge(env);
+      const exchanged = await handleRequest(
+        jsonRequest("/api/v1/agent/sessions", { challenge: "x", gist_id: "abcde", verifier }),
+        env,
+        LIFECYCLE,
+        { now: () => NOW_MS },
+      );
+      expect([challenge.status, exchanged.status]).toEqual([404, 404]);
+    }
+  });
+
+  it("mints a ten-minute maintainer session that authorizes the decision route", async () => {
+    const challenge = await issuedChallenge();
+    const response = await exchange(challenge, validGist);
+    expect(response.status).toBe(201);
+    const body = await response.json<{ session_token: string; expires_at: string; login: string }>();
+    expect(body.login).toBe("alice");
+    expect(body.expires_at).toBe(new Date((NOW_S + 30 + 600) * 1000).toISOString());
+    await expect(verifyToken(SECRET, body.session_token, "maintainer_session", NOW_S + 30)).resolves.toEqual({
+      kind: "maintainer_session",
+      login: "alice",
+      github_id: 42,
+      proof_kind: "secret_gist_maintainer_v1",
+      issued_at: NOW_S + 30,
+      expires_at: NOW_S + 630,
+    });
+
+    const state = new MemoryState();
+    const accepted = await handleRequest(
+      decision(`Bearer ${body.session_token}`, "019debd0-1968-7000-8000-000000000031"),
+      sessionEnv,
+      LIFECYCLE,
+      { now: () => NOW_MS + 60_000, state },
+    );
+    expect(accepted.status).toBe(201);
+    expect(state.modelIdentityDecisions).toEqual([expect.objectContaining({
+      modelId,
+      reviewerLogin: "alice",
+      decision: "approve",
+    })]);
+    const expired = await handleRequest(
+      decision(`Bearer ${body.session_token}`, "019debd0-1968-7000-8000-000000000032"),
+      sessionEnv,
+      LIFECYCLE,
+      { now: () => NOW_MS + 631_000, state },
+    );
+    expect(expired.status).toBe(401);
+    expect(state.modelIdentityDecisions).toHaveLength(1);
+  });
+
+  it("refuses challenges and decisions for identities outside the maintainer list", async () => {
+    expect((await requestChallenge(sessionEnv, "mallory")).status).toBe(404);
+    const state = new MemoryState();
+    for (const [githubId, login] of [[43, "mallory"], [43, "alice"], [42, "renamed-alice"]] as const) {
+      const token = await signToken(SECRET, {
+        kind: "maintainer_session",
+        login,
+        github_id: githubId,
+        proof_kind: "secret_gist_maintainer_v1",
+        issued_at: NOW_S,
+        expires_at: NOW_S + 600,
+      });
+      const response = await handleRequest(
+        decision(`Bearer ${token}`, "019debd0-1968-7000-8000-000000000033"),
+        sessionEnv,
+        LIFECYCLE,
+        { now: () => NOW_MS, state },
+      );
+      expect(response.status).toBe(404);
+    }
+    expect(state.modelIdentityDecisions).toHaveLength(0);
+  });
+
+  it("rejects a gist with the wrong owner, visibility, file, or content", async () => {
+    const challenge = await issuedChallenge();
+    for (const gist of [
+      (value: string): Gist => ({ ...validGist(value), owner: { id: 43, login: "mallory" } }),
+      (value: string): Gist => ({ ...validGist(value), owner: { id: 43, login: "alice" } }),
+      (value: string): Gist => ({ ...validGist(value), public: true }),
+      (value: string): Gist => ({
+        ...validGist(value),
+        files: { "lean-eval-proof.txt": { truncated: false, content: value } },
+      }),
+      (value: string): Gist => ({
+        ...validGist(value),
+        files: { "lean-eval-maintainer-session.txt": { truncated: false, content: `${value}\n` } },
+      }),
+      (value: string): Gist => ({
+        ...validGist(value),
+        files: { "lean-eval-maintainer-session.txt": { truncated: true, content: value } },
+      }),
+      () => new Response("missing", { status: 404 }),
+    ]) {
+      const response = await exchange(challenge, gist);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "authentication_failed" });
+    }
+  });
+
+  it("keeps GitHub unavailability distinct from a failed proof", async () => {
+    const challenge = await issuedChallenge();
+    for (const status of [403, 502]) {
+      const response = await exchange(challenge, () => new Response("unavailable", { status }));
+      expect(response.status).toBe(503);
+    }
+  });
+
+  it("bounds gist reads per maintainer, not per caller-chosen header", async () => {
+    const challenge = await issuedChallenge();
+    const keys: string[] = [];
+    const { fetcher, provider } = gistProvider(validGist, () => challenge);
+    const response = await handleRequest(
+      new Request("https://submit.test/api/v1/agent/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "rotating-agent" },
+        body: JSON.stringify({ challenge, gist_id: "abcde", verifier }),
+      }),
+      sessionEnv,
+      LIFECYCLE,
+      {
+        now: () => NOW_MS + 30_000,
+        provider,
+        rateLimit: (key) => {
+          keys.push(key);
+          return Promise.resolve({ success: !key.startsWith("maintainer-session-attempt:") });
+        },
+      },
+    );
+    expect(response.status).toBe(429);
+    expect(keys).toContain("maintainer-session-attempt:alice");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("requires the client-held verifier bound into the challenge", async () => {
+    const challenge = await issuedChallenge();
+    const response = await exchange(challenge, validGist, { verifier: "w".repeat(43) });
+    expect(response.status).toBe(401);
+  });
+
+  it("rejects an expired challenge", async () => {
+    const challenge = await issuedChallenge();
+    const response = await exchange(challenge, validGist, { nowMs: NOW_MS + 600_000 });
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses a challenge minted for a maintainer later removed from the list", async () => {
+    const challenge = await issuedChallenge();
+    const response = await exchange(challenge, validGist, {
+      env: { ...sessionEnv, MODEL_IDENTITY_MAINTAINERS: JSON.stringify([{ github_id: 7, login: "bob" }]) },
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it("never accepts a submission challenge as a session challenge or vice versa", async () => {
+    const submissionChallenge = await signToken(SECRET, makeAgentChallenge({
+      login: "alice",
+      gist_id: "abcde",
+      source_repository: "alice/proofs",
+      source_commit: "a".repeat(40),
+    }, NOW_S));
+    const asSession = await exchange(submissionChallenge, (value) => ({
+      ...validGist(value),
+      files: {
+        "lean-eval-proof.txt": { truncated: false, content: value },
+        "lean-eval-maintainer-session.txt": { truncated: false, content: value },
+      },
+    }));
+    expect(asSession.status).toBe(401);
+
+    const sessionChallenge = await issuedChallenge();
+    const asSubmission = await handleRequest(
+      jsonRequest("/api/v1/agent/submissions", { challenge: sessionChallenge, submission: INTAKE_SUBMISSION }),
+      ENV,
+      LIFECYCLE,
+      { now: () => NOW_MS + 30_000, provider: gistProvider(validGist, () => sessionChallenge).provider },
+    );
+    expect(asSubmission.status).toBe(401);
+  });
+});

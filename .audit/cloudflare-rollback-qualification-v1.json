@@ -19,7 +19,7 @@
     "server/src/state-event.ts",
     "server/src/submission-view.ts"
   ],
-  "lifecycle_callback_contract_sha256": "98826a79d06851f1442b48d4149a4d46727012a5fda39964c71025e6bb8a2905",
+  "lifecycle_callback_contract_sha256": "7bb069692fe5445e2e69d733f86208f286a5dd6bbdd60f38534812dccd8b5b2b",
   "replay_durable_object_migration_tags": [
     "v1",
     "v2"
