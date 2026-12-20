@@ -31,6 +31,13 @@ def queued_run(run_id: int, tier: str, minutes: float, attempt: int = 1) -> Run:
                       "labels": ["self-hosted", f"lean-eval-baif-{tier}"]}])
 
 
+def running_run(run_id: int, minutes: float) -> Run:
+    """A standard evaluation that started on BAIF `minutes` ago."""
+    run = queued_run(run_id, "standard", minutes + 1)
+    run.jobs[-1].update(status="in_progress", started_at=stamp(minutes))
+    return run
+
+
 def held_run(run_id: int, tier: str = "standard", attempt: int = 1, days: float = 0.1) -> Run:
     large = "success" if tier == "large" else "skipped"
     return Run(id=run_id, attempt=attempt, status="completed", conclusion="failure",
@@ -65,18 +72,62 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result.queued, [(1, "standard", 5)])
         self.assertEqual(result.health, "healthy")
 
-    def test_standard_queued_too_long_falls_back_and_reroutes(self) -> None:
-        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
-        result = plan(NOW, "baif", [queued_run(1, "standard", 16)], busy, True)
+    def test_standard_queued_too_long_beside_an_idle_runner_falls_back_and_reroutes(self) -> None:
+        one_idle = [runner("lean-eval-baif-standard", busy=True), runner("lean-eval-baif-standard"),
+                    runner("lean-eval-baif-large", busy=True)]
+        self.assertIsNone(plan(NOW, "baif", [queued_run(1, "standard", 14)], one_idle, True).set_pool)
+        result = plan(NOW, "baif", [queued_run(1, "standard", 16)], one_idle, True)
         self.assertEqual(result.set_pool, "baif-degraded")
         self.assertEqual(result.reroute, [Action(1, 1, "standard", 10, 11)])
+        self.assertIn("unhealthy", result.health)
+        self.assertIn("idle", result.health)
 
-    def test_no_online_runner_falls_back_without_waiting(self) -> None:
-        offline = [runner("lean-eval-baif-standard", status="offline")]
+    def test_busy_runners_with_a_long_queue_are_saturated_not_unhealthy(self) -> None:
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2 + [runner("lean-eval-baif-large", busy=True)]
+        runs = [queued_run(1, "standard", 180), queued_run(2, "standard", 20), queued_run(3, "large", 60)]
+        result = plan(NOW, "baif", runs, busy, True)
+        self.assertIsNone(result.set_pool)
+        self.assertIsNone(result.flip_needed)
+        self.assertEqual((result.cancel, result.reroute), ([], []))
+        self.assertTrue(result.health.startswith("saturated: "), result.health)
+        self.assertNotIn("unhealthy", result.health)
+        self.assertIn("all 2 standard BAIF runners are busy", result.health)
+        self.assertIn("180 minutes", result.health)
+        self.assertIn("Saturation is not an outage", watchdog.summary(REPOSITORY, "baif", result, []))
+        degraded = plan(NOW, "baif-degraded", runs, busy, True)
+        self.assertTrue(degraded.health.startswith("saturated: "))
+        self.assertNotIn("Saturation is not an outage", watchdog.summary(REPOSITORY, "baif-degraded", degraded, []))
+        # A short queue behind busy runners is simply healthy.
+        self.assertEqual(plan(NOW, "baif", [queued_run(1, "standard", 5)], busy, True).health, "healthy")
+
+    def test_a_long_backlog_behind_fresh_evaluations_stays_saturated(self) -> None:
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
+        # A deep queue legitimately waits past one standard time limit.
+        result = plan(NOW, "baif", [running_run(8, 300), running_run(9, 10),
+                                    queued_run(1, "standard", 600)], busy, True)
+        self.assertIsNone(result.set_pool)
+        self.assertTrue(result.health.startswith("saturated: "), result.health)
+
+    def test_a_busy_slot_past_the_standard_time_limit_is_unhealthy(self) -> None:
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
+        overdue = [running_run(8, 391), running_run(9, 10)]
+        self.assertIsNone(plan(NOW, "baif", [*overdue, queued_run(1, "standard", 389)], busy, True).set_pool)
+        result = plan(NOW, "baif", [*overdue, queued_run(1, "standard", 391)], busy, True)
+        self.assertEqual(result.set_pool, "baif-degraded")
+        self.assertEqual(ids(result.reroute), [(1, 1, "standard")])
+        self.assertIn("no evaluation started within the standard time limit", result.health)
+        # Busy runners whose jobs are not visible at all are not accounted for either.
+        self.assertEqual(plan(NOW, "baif", [queued_run(1, "standard", 391)], busy, True).set_pool,
+                         "baif-degraded")
+
+    def test_no_online_standard_runner_falls_back_without_waiting(self) -> None:
+        offline = [runner("lean-eval-baif-standard", status="offline")] * 2 + [runner("lean-eval-baif-large")]
         result = plan(NOW, "baif", [queued_run(1, "standard", 1)], offline, True)
         self.assertEqual(result.set_pool, "baif-degraded")
         self.assertEqual(ids(result.reroute), [(1, 1, "standard")])
-        self.assertIn("no BAIF runner is online", result.health)
+        self.assertIn("no standard BAIF runner is online", result.health)
+        # Also with nothing queued.
+        self.assertEqual(plan(NOW, "baif", [], [], True).set_pool, "baif-degraded")
 
     def test_without_admin_token_asks_an_operator_instead_of_flipping(self) -> None:
         result = plan(NOW, "baif", [queued_run(1, "standard", 30)], None, False)
@@ -377,6 +428,49 @@ class ExecuteTests(unittest.TestCase):
                 code = watchdog.main(["--repository", REPOSITORY, "--full", "--full-scan-marker", str(marker)])
             self.assertEqual(code, 0)
             self.assertTrue(marker.is_file())
+
+    def second_look(self, runners: list[list[dict]], job_status: str = "queued",
+                    pools: tuple[str, ...] = ("baif", "baif")) -> tuple[list[float], object, object]:
+        """Run main with one standard attempt queued for 20 minutes on BAIF."""
+        from unittest import mock
+        now = dt.datetime.now(dt.timezone.utc)
+        run = queued_run(1, "standard", 0)
+        run.jobs[-1]["created_at"] = (now - dt.timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        slept: list[float] = []
+        states = [(pool, now - dt.timedelta(hours=1)) for pool in pools]
+        with mock.patch.object(watchdog.GitHub, "full_scan_due", return_value=False), \
+                mock.patch.object(watchdog.GitHub, "pool_state", side_effect=states), \
+                mock.patch.object(watchdog.GitHub, "runs", return_value=[run]) as runs, \
+                mock.patch.object(watchdog.GitHub, "runners", side_effect=runners), \
+                mock.patch.object(watchdog.GitHub, "api", return_value={"status": job_status}) as api, \
+                mock.patch.object(watchdog, "execute", return_value=[]) as execute, \
+                mock.patch("builtins.print"):
+            self.assertEqual(watchdog.main(["--repository", REPOSITORY], sleep=slept.append), 0)
+        self.assertEqual(runs.call_count, 1)
+        return slept, api, execute
+
+    def test_degrading_needs_a_second_look_to_agree(self) -> None:
+        one_idle = [runner("lean-eval-baif-standard"), runner("lean-eval-baif-standard", busy=True)]
+        busy = [runner("lean-eval-baif-standard", busy=True)] * 2
+        # Healthy at first look: no second look.
+        slept, api, execute = self.second_look([busy])
+        self.assertEqual(slept, [])
+        self.assertIsNone(execute.call_args.args[1].set_pool)
+        # The idle slot took a job meanwhile: saturated, no degradation.
+        slept, api, execute = self.second_look([one_idle, busy])
+        self.assertEqual(slept, [watchdog.CONFIRM_SECONDS])
+        self.assertIsNone(execute.call_args.args[1].set_pool)
+        self.assertTrue(execute.call_args.args[1].health.startswith("saturated"))
+        api.assert_called_once_with(f"repos/{REPOSITORY}/actions/jobs/11")
+        # The queued attempt itself started meanwhile.
+        slept, api, execute = self.second_look([one_idle, one_idle], job_status="in_progress")
+        self.assertIsNone(execute.call_args.args[1].set_pool)
+        # Still idle and still queued: degrade.
+        slept, api, execute = self.second_look([one_idle, one_idle])
+        self.assertEqual(execute.call_args.args[1].set_pool, "baif-degraded")
+        # A human changed the variable during the wait: nothing is done.
+        slept, api, execute = self.second_look([one_idle], pools=("baif", "off"))
+        execute.assert_not_called()
 
     def test_missing_admin_token_never_lists_runners(self) -> None:
         github = watchdog.GitHub(REPOSITORY, None, runner=FakeGh({}))

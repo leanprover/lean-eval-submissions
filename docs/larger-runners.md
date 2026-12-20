@@ -89,12 +89,24 @@ allowlist, and never reach `evaluation_state`, so State records no outcome.
 
 - It reports the BAIF runners online and busy per label, and every evaluation
   job queued on a BAIF label with its age, in the run summary.
-- Under `baif`, when a standard attempt has waited 15 minutes for BAIF or no
-  BAIF runner is online, it sets `baif-degraded`; under `baif-degraded` it
-  sets `baif` again once BAIF is healthy, a standard BAIF runner is idle and
-  the variable has been unchanged for 30 minutes. It re-reads the variable just
-  before writing, so a concurrent human change wins. Each change is recorded in
-  the incident issue `[monitor] LeanEval evaluation runner pool`.
+- BAIF is unhealthy when no standard BAIF runner is online, when a standard
+  attempt has waited 15 minutes while a standard BAIF runner is online and
+  idle (jobs are not being picked up), or when a standard attempt has waited
+  6.5 hours and some busy standard runner is not running an evaluation that
+  started within the last 6.5 hours (a slot is stuck past the standard time
+  limit). When every standard BAIF runner is busy with evaluations, the
+  summary reports BAIF as saturated, not unhealthy, and attempts keep waiting
+  for BAIF however deep the queue: GitHub-hosted runners lack the memory
+  larger evaluations need. Without a runner-admin token the watchdog cannot
+  see busy runners and treats any 15-minute wait as unhealthy.
+- Under `baif`, when BAIF is unhealthy and a second look a minute later
+  agrees (re-reading only the variable, the runners and the long-queued jobs,
+  and doing nothing that tick if the variable changed), it sets
+  `baif-degraded`; under `baif-degraded` it sets `baif` again
+  once BAIF is healthy, a standard BAIF runner is idle and the variable has
+  been unchanged for 30 minutes. It re-reads the variable just before writing,
+  so a concurrent human change wins. Each change is recorded in the incident
+  issue `[monitor] LeanEval evaluation runner pool`.
 - Standard attempts queued on BAIF that the pool no longer routes there are
   cancelled and their `runner_pool` job re-run, which re-reads the variable.
   Large attempts wait for BAIF; after 2 hours while the large runner is known
