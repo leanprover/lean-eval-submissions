@@ -5023,8 +5023,36 @@ describe("headless maintainer sessions", () => {
 
   it("keeps GitHub unavailability distinct from a failed proof", async () => {
     const challenge = await issuedChallenge();
-    const response = await exchange(challenge, () => new Response("rate limited", { status: 403 }));
-    expect(response.status).toBe(503);
+    for (const status of [403, 502]) {
+      const response = await exchange(challenge, () => new Response("unavailable", { status }));
+      expect(response.status).toBe(503);
+    }
+  });
+
+  it("bounds gist reads per maintainer, not per caller-chosen header", async () => {
+    const challenge = await issuedChallenge();
+    const keys: string[] = [];
+    const { fetcher, provider } = gistProvider(validGist, () => challenge);
+    const response = await handleRequest(
+      new Request("https://submit.test/api/v1/agent/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "rotating-agent" },
+        body: JSON.stringify({ challenge, gist_id: "abcde", verifier }),
+      }),
+      sessionEnv,
+      LIFECYCLE,
+      {
+        now: () => NOW_MS + 30_000,
+        provider,
+        rateLimit: (key) => {
+          keys.push(key);
+          return Promise.resolve({ success: !key.startsWith("maintainer-session-attempt:") });
+        },
+      },
+    );
+    expect(response.status).toBe(429);
+    expect(keys).toContain("maintainer-session-attempt:alice");
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("requires the client-held verifier bound into the challenge", async () => {

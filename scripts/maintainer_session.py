@@ -20,21 +20,20 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import pathlib
 import re
 import secrets
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
 PRODUCTION_ORIGIN = "https://lean-eval-submission-server.lean-eval.workers.dev"
 GIST_FILE = "lean-eval-maintainer-session.txt"
 LOGIN = re.compile(r"[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\Z")
-GIST_URL = re.compile(r"https://gist\.github\.com/(?:[A-Za-z\d-]+/)?([0-9a-f]{5,64})\Z")
+GIST_ID = re.compile(r"[0-9a-f]{5,64}\Z")
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 16 * 1024
 EXCHANGE_ATTEMPTS = 3
@@ -48,18 +47,43 @@ def verifier_digest(verifier: str) -> str:
     return hashlib.sha256(verifier.encode("ascii")).hexdigest()
 
 
-def gist_id_from_url(output: str) -> str:
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    match = GIST_URL.fullmatch(lines[-1]) if lines else None
-    if match is None:
-        raise SessionError("gh gist create did not print a gist URL")
-    return match.group(1)
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_arguments: Any, **_keywords: Any) -> None:
+        return None
 
 
-def gh(*arguments: str) -> str:
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def checked_origin(origin: str) -> str:
+    """Require HTTPS, except plain HTTP to a loopback development Worker."""
+    parsed = urllib.parse.urlsplit(origin)
+    loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if (
+        parsed.scheme not in ("https", "http")
+        or (parsed.scheme == "http" and not loopback)
+        or not parsed.hostname
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+    ):
+        raise SessionError("origin must be an HTTPS origin (or loopback HTTP)")
+    return origin.rstrip("/")
+
+
+def secret_gist_payload(challenge: str) -> str:
+    return json.dumps({
+        "description": "lean-eval maintainer session proof",
+        "public": False,
+        "files": {GIST_FILE: {"content": challenge}},
+    })
+
+
+def gh(*arguments: str, stdin: str | None = None) -> str:
     try:
         result = subprocess.run(
-            ["gh", *arguments], check=True, capture_output=True, text=True
+            ["gh", *arguments], check=True, capture_output=True, text=True, input=stdin
         )
     except (OSError, subprocess.CalledProcessError) as error:
         stderr = getattr(error, "stderr", "") or ""
@@ -78,7 +102,7 @@ def post_json(origin: str, path: str, body: dict[str, Any]) -> tuple[int, dict[s
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with OPENER.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             status, raw = response.status, response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read(MAX_RESPONSE_BYTES + 1)
@@ -105,12 +129,16 @@ def mint_session(origin: str, login: str) -> str:
     challenge = issued.get("challenge")
     if status != 201 or not isinstance(challenge, str) or issued.get("gist_file") != GIST_FILE:
         raise SessionError(f"challenge request failed with HTTP {status}: {issued.get('error')}")
-    with tempfile.TemporaryDirectory() as directory:
-        proof = pathlib.Path(directory) / GIST_FILE
-        proof.write_text(challenge, encoding="ascii")
-        gist_id = gist_id_from_url(
-            gh("gist", "create", "--desc", "lean-eval maintainer session proof", str(proof))
+    created = gh(
+        "api", "--method", "POST", "gists", "--input", "-", "--jq", ".id",
+        stdin=secret_gist_payload(challenge),
+    ).strip()
+    if GIST_ID.fullmatch(created) is None:
+        raise SessionError(
+            "gh api did not return a gist ID; check for and delete any "
+            f"secret gist containing {GIST_FILE}"
         )
+    gist_id = created
     try:
         for attempt in range(EXCHANGE_ATTEMPTS):
             status, exchanged = post_json(
@@ -149,7 +177,7 @@ def main() -> int:
         login = (args.login or gh("api", "user", "--jq", ".login").strip()).lower()
         if LOGIN.fullmatch(login) is None:
             raise SessionError("GitHub login is not canonical")
-        print(mint_session(args.origin.rstrip("/"), login))
+        print(mint_session(checked_origin(args.origin), login))
     except SessionError as error:
         print(f"maintainer-session: {error}", file=sys.stderr)
         return 1

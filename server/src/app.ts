@@ -1316,6 +1316,26 @@ async function chargeSubmissionAttempt(
   return allowed;
 }
 
+async function chargeMaintainerSessionAttempt(
+  env: RuntimeEnv,
+  dependencies: ApiDependencies,
+  login: string,
+): Promise<boolean> {
+  const key = `maintainer-session-attempt:${login}`;
+  try {
+    const result = dependencies.rateLimit === undefined
+      ? await env.API_RATE_LIMITER.limit({ key })
+      : await dependencies.rateLimit(key);
+    return result.success;
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "api_rate_limit_failed_closed",
+      error_name: error instanceof Error ? error.name : "unknown",
+    }));
+    return false;
+  }
+}
+
 async function acceptSubmission(
   env: RuntimeEnv,
   dependencies: ApiDependencies,
@@ -2437,15 +2457,24 @@ async function apiRequest(request: Request, env: RuntimeEnv, dependencies: ApiDe
     if (maintainer.github_id !== challenge.github_id) {
       throw new ModelIdentityStateError(404, "model identity operation was not found");
     }
+    // Anyone can mint a challenge for a configured login, so bound the
+    // anonymous gist reads per maintainer, independently of caller headers.
+    if (!(await chargeMaintainerSessionAttempt(env, dependencies, challenge.login))) {
+      return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+    }
     let identity: GitHubIdentity;
     try {
       identity = await provider(env, dependencies).verifySecretGist(
         body.gist_id, challenge.login, body.challenge, MAINTAINER_SESSION_GIST_FILE,
       );
     } catch (error) {
-      // An absent, malformed, foreign, or mismatched gist is a failed proof;
-      // GitHub unavailability and rate limits remain provider failures.
-      if (error instanceof GitHubProviderError && [404, 409, 502].includes(error.status)) {
+      // An absent gist, or a locally malformed, foreign, or mismatched one, is
+      // a failed proof. Upstream GitHub failures (which carry their operation)
+      // and rate limits remain provider failures.
+      if (
+        error instanceof GitHubProviderError &&
+        (error.status === 404 || error.status === 409 || (error.status === 502 && error.operation === undefined))
+      ) {
         throw new AuthError("secret gist proof does not match the challenge and owner");
       }
       throw error;

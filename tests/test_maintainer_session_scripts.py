@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import unittest
+import urllib.request
 
 from scripts import maintainer_session, model_identity_decision
 
@@ -14,20 +16,46 @@ class MaintainerSessionScriptTests(unittest.TestCase):
             hashlib.sha256(verifier.encode("ascii")).hexdigest(),
         )
 
-    def test_reads_the_gist_id_from_gh_output(self) -> None:
-        for output in (
-            "https://gist.github.com/kim-em/0123456789abcdef\n",
-            "- Creating gist lean-eval-maintainer-session.txt\n"
-            "https://gist.github.com/0123456789abcdef\n",
+    def test_gist_payload_is_one_secret_file(self) -> None:
+        self.assertEqual(
+            json.loads(maintainer_session.secret_gist_payload("v1.abc.def")),
+            {
+                "description": "lean-eval maintainer session proof",
+                "public": False,
+                "files": {"lean-eval-maintainer-session.txt": {"content": "v1.abc.def"}},
+            },
+        )
+
+    def test_origins_must_be_https_or_loopback(self) -> None:
+        for module, error in (
+            (maintainer_session, maintainer_session.SessionError),
+            (model_identity_decision, ValueError),
         ):
-            with self.subTest(output=output):
+            with self.subTest(module=module.__name__):
                 self.assertEqual(
-                    maintainer_session.gist_id_from_url(output), "0123456789abcdef"
+                    module.checked_origin("https://worker.example/"), "https://worker.example"
                 )
-        for output in ("", "https://example.com/0123456789abcdef", "https://gist.github.com/x/../ab"):
-            with self.subTest(output=output):
-                with self.assertRaises(maintainer_session.SessionError):
-                    maintainer_session.gist_id_from_url(output)
+                self.assertEqual(
+                    module.checked_origin("http://127.0.0.1:8787"), "http://127.0.0.1:8787"
+                )
+                for origin in (
+                    "http://worker.example",
+                    "https://worker.example/api",
+                    "https://user@worker.example",
+                    "ftp://worker.example",
+                ):
+                    with self.assertRaises(error):
+                        module.checked_origin(origin)
+
+    def test_api_calls_do_not_follow_redirects(self) -> None:
+        for module in (maintainer_session, model_identity_decision):
+            with self.subTest(module=module.__name__):
+                handlers = [
+                    handler for handler in module.OPENER.handlers
+                    if isinstance(handler, urllib.request.HTTPRedirectHandler)
+                ]
+                self.assertEqual(len(handlers), 1)
+                self.assertIsNone(handlers[0].redirect_request())
 
 
 class ModelIdentityDecisionScriptTests(unittest.TestCase):

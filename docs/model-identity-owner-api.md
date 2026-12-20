@@ -96,7 +96,10 @@ yields another ten-minute session for the same maintainer.
 while the maintainer API above is effective. Every all-false recovery posture
 therefore turns these routes off as well. While off, both routes answer `404`.
 They do not depend on or enable submission intake, and use the same per-route
-API rate limit as other agent routes. Tracked staging sets the flag `false`;
+API rate limit as other agent routes. Because anyone can request a challenge
+for a configured login, each exchange also spends one unit of a per-maintainer
+budget before the gist read, so caller-chosen headers cannot multiply the
+Worker's anonymous GitHub reads; an exhausted budget is `429 rate_limited`. Tracked staging sets the flag `false`;
 tracked production sets it `true`, so a reviewed production deployment of the
 tracked configuration enables it.
 

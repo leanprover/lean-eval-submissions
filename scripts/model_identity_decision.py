@@ -22,13 +22,40 @@ import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from typing import Any
 
 PRODUCTION_ORIGIN = "https://lean-eval-submission-server.lean-eval.workers.dev"
 MODEL_ID = re.compile(r"mi1_[0-9a-f]{64}\Z")
 UUID_V7 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 16 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_arguments: Any, **_keywords: Any) -> None:
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def checked_origin(origin: str) -> str:
+    """Require HTTPS, except plain HTTP to a loopback development Worker."""
+    parsed = urllib.parse.urlsplit(origin)
+    loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if (
+        parsed.scheme not in ("https", "http")
+        or (parsed.scheme == "http" and not loopback)
+        or not parsed.hostname
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+    ):
+        raise ValueError("origin must be an HTTPS origin (or loopback HTTP)")
+    return origin.rstrip("/")
 
 
 def uuid_v7(milliseconds: int | None = None) -> str:
@@ -70,11 +97,12 @@ def main() -> int:
         parser.error("--idempotency-key must be a canonical lowercase UUIDv7")
     try:
         body = decision_body(args.decision, args.reason_code)
+        origin = checked_origin(args.origin)
     except ValueError as error:
         parser.error(str(error))
     print(f"model-identity-decision: idempotency key {key}", file=sys.stderr)
     request = urllib.request.Request(
-        f"{args.origin.rstrip('/')}/api/v1/model-identities/{args.model_id}/decisions",
+        f"{origin}/api/v1/model-identities/{args.model_id}/decisions",
         data=json.dumps(body).encode("utf-8"),
         method="POST",
         headers={
@@ -85,7 +113,7 @@ def main() -> int:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with OPENER.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             status, raw = response.status, response.read(MAX_RESPONSE_BYTES)
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read(MAX_RESPONSE_BYTES)
