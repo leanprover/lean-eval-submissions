@@ -1851,6 +1851,27 @@
         "ref": "4a3df57ba369eee36d5fa503e2be8e4f2af3665d",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-21T00:35:16Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29518-27f1-70b0-993c-5a19483b6044"
+      },
+      "problem_id": "budney_gabai_knotted_three_spheres",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_f445451291dc6881c020843df2077421d6807f7df8a56bbb6db9a2e9876a9fc1",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "57f52a9fa7f64dc8b13982e6ec32e7b6f8d3e088",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
