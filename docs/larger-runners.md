@@ -92,10 +92,14 @@ slot's fixed-size home disk, which also holds the runner and its logs). If the
 disk fills completely the runner process itself dies, GitHub reports a lost
 runner, and the attempt would be retried as an infrastructure failure only to
 fill the disk again. `run_with_resource_report.py --disk-path lean-eval`
-therefore watches the filesystem holding the build workspaces every few
-seconds and stops the evaluation when the free space falls below a reserve of
-8 GB, or 2% of the disk if larger. The reserve leaves room for the runner to
-write its logs, upload the resource report and record the outcome.
+therefore watches the filesystem holding the build workspaces every two
+seconds and kills the evaluation's process group at once when the free space
+falls below a reserve of 8 GB, or 2% of the disk if larger. The reserve leaves
+room for the runner to write its logs, upload the resource report and record
+the outcome; overrunning it within one poll would take a sustained write rate
+of several GB/s. A disk already below the reserve when the evaluation would
+start does not start it, and a build that fails between two polls is checked
+once more after it exits.
 
 The stop is the submission's own resource failure
 (`resource_reason: disk_limit_exceeded`) when the evaluation started with at
@@ -112,7 +116,9 @@ but nothing re-runs it automatically), and the submission status API explains:
 The run's annotations and the escalation summary add the limit in GB. A disk
 limit does not escalate to the large tier: larger runners have more memory and
 time, not more disk (BAIF large slots have smaller disks than standard ones),
-so a large attempt would fill its disk again. A disk with less than the
+so a large attempt would fill its disk again. A full disk also takes
+precedence over an out-of-memory signal seen at the same time, so it never
+buys an escalation. A disk with less than the
 minimum free when the evaluation started is `host_disk_pressure`, an
 infrastructure failure retried like a lost runner.
 

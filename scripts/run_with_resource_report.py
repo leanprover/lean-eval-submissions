@@ -53,11 +53,13 @@ RESOURCE_FAILURE = 75
 # to exit after SIGTERM before it is killed.
 DEFAULT_OOM_POLL_SECONDS = 15.0
 OOM_STOP_GRACE_SECONDS = 10.0
-# Disk watch defaults. Bytes are decimal GB, as disk sizes are quoted. Build
-# output observed filling a disk grew by tens of MB/s, so a few seconds between
-# polls plus the stop grace period use a small part of the reserve.
+# Disk watch defaults. Bytes are decimal GB, as disk sizes are quoted. A disk
+# stop kills the evaluation's process group at once, so the reserve must only
+# absorb what is written during one poll interval: filling 8 GB in 2 seconds
+# would take a sustained 4 GB/s, far beyond the build output observed filling
+# slot disks (tens of MB/s) and beyond what the slot disks can write.
 GB = 1_000_000_000
-DEFAULT_DISK_POLL_SECONDS = 5.0
+DEFAULT_DISK_POLL_SECONDS = 2.0
 DEFAULT_DISK_RESERVE_GB = 8.0
 DISK_RESERVE_FRACTION = 0.02
 DEFAULT_DISK_MIN_BUDGET_GB = 20.0
@@ -165,12 +167,29 @@ def all_attempts_passed(summary: pathlib.Path | None) -> bool:
         return False
 
 
-def _stop(child: subprocess.Popen, finished: threading.Event) -> None:
+def _kill_group(child: subprocess.Popen) -> None:
+    """SIGKILL the evaluation's process group, led by the wrapped child.
+
+    Safe while the child is unreaped: its PID, and so the group ID, cannot be
+    reused until `wait` collects it.
+    """
+    try:
+        if child.returncode is None:
+            os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _stop(child: subprocess.Popen, finished: threading.Event, immediate: bool = False) -> None:
+    if immediate:
+        _kill_group(child)
+        return
     # The direct child is GNU timeout, which forwards SIGTERM to the whole
-    # evaluation process group and sends SIGKILL after --kill-after.
+    # evaluation process group and sends SIGKILL after --kill-after. If it
+    # exits early, descendants left in its group are killed directly.
     child.send_signal(signal.SIGTERM)
     if not finished.wait(OOM_STOP_GRACE_SECONDS + 5):
-        child.kill()
+        _kill_group(child)
 
 
 def _stop_on_oom(child: subprocess.Popen, before: int, poll_seconds: float,
@@ -189,22 +208,46 @@ def _stop_on_oom(child: subprocess.Popen, before: int, poll_seconds: float,
 def _stop_on_full_disk(child: subprocess.Popen, disks: list[WatchedDisk], poll_seconds: float,
                        finished: threading.Event, stopped: threading.Event,
                        full: list[WatchedDisk]) -> None:
-    """Terminate the evaluation before a watched disk runs into its reserve."""
-    while not finished.wait(poll_seconds):
-        for disk in disks:
-            try:
-                available = disk_usage(disk.path)[1]
-            except OSError:
-                continue
-            if available >= disk.reserve:
-                continue
+    """Kill the evaluation before a watched disk runs into its reserve.
+
+    Nothing in a half-written build is worth saving, and every second of
+    grace is more data written into the runner's reserve.
+    """
+    while True:
+        disk = _full_disk(disks)
+        if disk is not None:
             full.append(disk)
             stopped.set()
-            print(f'run_with_resource_report: only {available} bytes left on the disk at '
-                  f'{disk.path} (reserve {disk.reserve}); stopping evaluation',
+            print(f'run_with_resource_report: free space on the disk at {disk.path} fell '
+                  f'below the {disk.reserve}-byte reserve; stopping evaluation',
                   file=sys.stderr, flush=True)
-            _stop(child, finished)
+            _stop(child, finished, immediate=True)
             return
+        if finished.wait(poll_seconds):
+            return
+
+
+def _full_disk(disks: list[WatchedDisk]) -> WatchedDisk | None:
+    for disk in disks:
+        try:
+            available = disk_usage(disk.path)[1]
+        except OSError:
+            continue
+        if available < disk.reserve:
+            return disk
+    return None
+
+
+def _disk_document(disk: WatchedDisk) -> dict[str, int]:
+    return {'limit_bytes': disk.budget, 'reserve_bytes': disk.reserve,
+            'available_at_start_bytes': disk.available_at_start, 'total_bytes': disk.total}
+
+
+def _host_disk_error(disk: WatchedDisk, disk_min_budget: int) -> None:
+    print('::error::The evaluation disk had only about '
+          f'{gigabytes(disk.budget)} GB free for the build when evaluation started '
+          f'(at least {gigabytes(disk_min_budget)} GB expected). This is an '
+          'infrastructure failure, not a verdict on the submission.', flush=True)
 
 
 def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = None,
@@ -212,6 +255,14 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
         shared_host: bool = False, disks: list[WatchedDisk] | None = None,
         disk_poll_seconds: float = DEFAULT_DISK_POLL_SECONDS,
         disk_min_budget: int = int(DEFAULT_DISK_MIN_BUDGET_GB * GB)) -> int:
+    exhausted = next((disk for disk in disks or [] if disk.available_at_start < disk.reserve), None)
+    if exhausted is not None:
+        # Starting the build would only fill the rest of the runner's disk.
+        _host_disk_error(exhausted, disk_min_budget)
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({'exit_code': None, 'resource_reason': 'host_disk_pressure',
+                                      'disk': _disk_document(exhausted)}) + '\n')
+        return RESOURCE_FAILURE
     before = oom_count()
     limit_before = limit_oom_count()
     resource_diagnostic = False
@@ -222,7 +273,12 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
         seconds = 0 if timeout_seconds is None else max(1, timeout_seconds)
         command = ['timeout', f'--kill-after={int(OOM_STOP_GRACE_SECONDS)}s', str(seconds),
                    *command]
-    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    wrapped = timeout_seconds is not None or oom_poll_seconds is not None or bool(disks)
+    # A wrapped evaluation leads its own process group from the moment it is
+    # spawned (GNU timeout's own setpgid is then a no-op), so a stop can kill
+    # the whole group even before timeout has started.
+    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             **({'process_group': 0} if wrapped else {}))
     assert child.stdout is not None
     finished = threading.Event()
     stopped = threading.Event()
@@ -249,6 +305,10 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
             resource_diagnostic |= RESOURCE_ERROR.search(sample.decode(errors='replace')) is not None
             tail = sample[-256:]
         child.stdout.close()
+        if stopped.is_set() or disk_stopped.is_set():
+            # Descendants of a stopped evaluation must not outlive it, even
+            # if GNU timeout itself has already exited.
+            _kill_group(child)
         code = child.wait()
     finally:
         finished.set()
@@ -256,6 +316,14 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
             watchdog.join()
     killed = code in {-9, -15, 137, 143}
     oom = stopped.is_set() or oom_count() > before
+    passed = code == 0 and all_attempts_passed(summary)
+    if disks and not disk_stopped.is_set() and not passed:
+        # The disk may have filled between the last poll and a failing exit,
+        # for example a build that died at once with "No space left on device".
+        disk = _full_disk(disks)
+        if disk is not None:
+            full.append(disk)
+            disk_stopped.set()
     disk_full = disk_stopped.is_set()
     timed_out = (timeout_seconds is not None and code == 124 and not stopped.is_set()
                  and not disk_full)
@@ -267,26 +335,23 @@ def run(command: list[str], report: pathlib.Path, timeout_seconds: int | None = 
     # its whole budget available was filled by the evaluation itself.
     disk_reason = ('disk_limit_exceeded' if full and full[0].budget >= disk_min_budget
                    else 'host_disk_pressure')
-    reason = ('evaluation_timeout' if timed_out else oom_reason if oom
-              else disk_reason if disk_full
+    # A full disk outranks memory: the large tier has more memory but less
+    # disk, so a disk limit must never buy an escalation.
+    reason = ('evaluation_timeout' if timed_out else disk_reason if disk_full
+              else oom_reason if oom
               else 'process_killed' if killed else 'resource_diagnostic' if resource_diagnostic else None)
     # Submitted code can print resource-looking text. A completed, fully
     # successful evaluation takes precedence over those heuristic signals.
-    if code == 0 and all_attempts_passed(summary) and not stopped.is_set() and not disk_full:
+    if passed and not stopped.is_set() and not disk_full:
         reason = None
     document: dict[str, object] = {'exit_code': code, 'resource_reason': reason}
     if reason in {'disk_limit_exceeded', 'host_disk_pressure'} and full:
         disk = full[0]
-        document['disk'] = {'limit_bytes': disk.budget, 'reserve_bytes': disk.reserve,
-                            'available_at_start_bytes': disk.available_at_start,
-                            'total_bytes': disk.total}
+        document['disk'] = _disk_document(disk)
         if reason == 'disk_limit_exceeded':
             print(f'::error::{disk_limit_message(disk.budget)}', flush=True)
         else:
-            print('::error::The evaluation disk had only about '
-                  f'{gigabytes(disk.budget)} GB free for the build when evaluation started '
-                  f'(at least {gigabytes(disk_min_budget)} GB expected). This is an '
-                  'infrastructure failure, not a verdict on the submission.', flush=True)
+            _host_disk_error(disk, disk_min_budget)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(document) + '\n')
     return RESOURCE_FAILURE if reason else (code if code >= 0 else 128 - code)

@@ -315,7 +315,9 @@ class RetryTests(unittest.TestCase):
             self.assertIsNone(report['resource_reason'])
             self.assertNotIn('disk', report)
 
-    def test_an_oom_kill_takes_precedence_over_a_full_disk(self) -> None:
+    def test_a_full_disk_outranks_a_concurrent_oom_and_never_escalates(self) -> None:
+        # The large tier has more memory but less disk: an OOM counted while
+        # the disk was full must not buy a larger runner.
         disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
         with tempfile.TemporaryDirectory() as directory:
             report = pathlib.Path(directory) / 'both.json'
@@ -324,7 +326,53 @@ class RetryTests(unittest.TestCase):
                 run_with_resource_report.run(
                     [sys.executable, '-c', 'import time; time.sleep(120)'], report,
                     timeout_seconds=600, disks=[disk], disk_poll_seconds=0.1)
-            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'out_of_memory')
+            document = json.loads(report.read_text())
+        self.assertEqual(document['resource_reason'], 'disk_limit_exceeded')
+        self.assertFalse(decide('alice', ['alice'], job('failure', 'failure'), document)['retry'])
+
+    def test_a_disk_short_before_launch_is_infrastructure_without_running(self) -> None:
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 1 * GB)
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'short.json'
+            marker = pathlib.Path(directory) / 'ran'
+            code = run_with_resource_report.run(
+                [sys.executable, '-c', f'open({str(marker)!r}, "w")'], report, disks=[disk])
+            self.assertFalse(marker.exists())
+            self.assertEqual(code, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'host_disk_pressure')
+
+    def test_a_disk_filled_between_polls_is_caught_when_the_build_fails(self) -> None:
+        # The build dies at once with ENOSPC, before the next poll.
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
+        readings = iter([(250 * GB, 200 * GB)])
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'enospc.json'
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0), \
+                    patch.object(run_with_resource_report, 'disk_usage',
+                                 side_effect=lambda path: next(readings, (250 * GB, 1 * GB))):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', 'print("No space left on device"); raise SystemExit(1)'],
+                    report, disks=[disk], disk_poll_seconds=60)
+            self.assertEqual(code, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'disk_limit_exceeded')
+
+    def test_a_disk_stop_kills_descendants_that_ignore_sigterm(self) -> None:
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
+        child = ('import signal, subprocess, sys, time; '
+                 'subprocess.Popen([sys.executable, "-c", "import signal, time; '
+                 'signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"]); '
+                 'signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)')
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'stubborn.json'
+            started = time.monotonic()
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0), \
+                    patch.object(run_with_resource_report, 'disk_usage',
+                                 side_effect=[(250 * GB, 100 * GB)] + [(250 * GB, 0)] * 100):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', child], report, timeout_seconds=600,
+                    disks=[disk], disk_poll_seconds=0.5)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertEqual(code, 75)
 
     def test_watched_disks_reserve_space_for_the_runner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
