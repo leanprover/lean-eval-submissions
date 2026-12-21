@@ -978,6 +978,42 @@ class PushTests(unittest.TestCase):
             self.assertIn("content is too large", str(ctx.exception))
             self.assertEqual(puts, 1)  # failed immediately, no retries
 
+    def test_push_retries_409_whose_error_body_is_truncated(self) -> None:
+        # GitHub can close the connection before sending a 409's advertised
+        # body. The truncated read must not escape the retry loop: the PUT
+        # is retried and the push succeeds.
+        class TruncatedBody(io.BytesIO):
+            def read(self, *args, **kwargs):
+                raise http.client.IncompleteRead(b"", 222)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            ciphertext = self._ciphertext(tmp)
+            sidecar = self._partial_sidecar(tmp)
+            puts = 0
+
+            def fake_urlopen(req, timeout=None):
+                nonlocal puts
+                if req.get_method() == "GET":
+                    raise self._not_found(req.full_url)
+                puts += 1
+                if puts == 1:
+                    raise urllib.error.HTTPError(
+                        req.full_url, 409, "Conflict", {}, TruncatedBody()
+                    )
+                return io.BytesIO(b'{"content": {"sha": "x"}}')
+
+            with mock.patch.dict(arch.os.environ, {"ARCHIVER_TOKEN": "xxx"}, clear=False), \
+                 mock.patch.object(arch.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(arch.time, "sleep"):
+                rc = arch.main([
+                    "push",
+                    "--ciphertext", str(ciphertext),
+                    "--sidecar", str(sidecar),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(puts, 3)  # retried ciphertext, then sidecar
+
     def test_push_updates_orphan_ciphertext_when_sidecar_absent(self) -> None:
         # A prior run uploaded the ciphertext then crashed before the
         # sidecar. The rerun finds no sidecar (not a no-op) and must update
