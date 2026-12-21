@@ -564,6 +564,10 @@ jobs:
           if [ -f /tmp/evaluation-results/results.json ]; then
             results_flag+=(--results /tmp/evaluation-results/results.json)
           fi
+          # A build that exceeded the disk limit gets its own reason code.
+          if [ -f /tmp/evaluation-results/resource-report.json ]; then
+            results_flag+=(--resource-report /tmp/evaluation-results/resource-report.json)
+          fi
           python3 scripts/build_evaluation_completion.py \
             --archive-completion /tmp/archive-completion/archive-completion.json \
             --evaluate-result "$EVALUATE_RESULT" \

@@ -6,6 +6,7 @@ use exactly the expressions it renders.
 """
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -97,6 +98,17 @@ class RecordAttemptOutcomeTests(unittest.TestCase):
         # Elsewhere the sandbox steps keep their previous meaning.
         values = self.record((0, 0), RUNNER_POOL="github", SANDBOX_OUTCOMES="success failure skipped")
         self.assertEqual(values["infrastructure_failure"], "false")
+
+    def test_a_disk_short_before_the_evaluation_is_infrastructure_on_every_pool(self) -> None:
+        for pool in ("baif", "github", "namespace"):
+            for reason, expected in (("host_disk_pressure", "true"), ("disk_limit_exceeded", "false")):
+                with tempfile.TemporaryDirectory() as directory:
+                    report = pathlib.Path(directory) / "resource-report.json"
+                    report.write_text(json.dumps({"exit_code": -15, "resource_reason": reason}))
+                    values = self.record((0, 0), RUNNER_POOL=pool, EVALUATION_OUTCOME="failure",
+                                         REPORT=str(report))
+                self.assertEqual(values["infrastructure_failure"], expected, (pool, reason))
+                self.assertEqual(values["succeeded"], "false")
 
     def test_an_unidentified_runner_is_infrastructure(self) -> None:
         values = self.record(None, RUNNER_OUTCOME="failure", RUNNER_POOL="")
@@ -206,6 +218,15 @@ class AttemptWorkflowTests(unittest.TestCase):
                         identify.index("REQUESTED_POOL,,"))
         self.assertEqual(identify.count("vars."), 1)
 
+    def test_disk_watch_is_wired_for_every_pool(self) -> None:
+        run = ATTEMPT.split("      - name: Run evaluate_submission.py\n", 1)[1].split("\n      - ", 1)[0]
+        # The workspaces live under lean-eval/, on the runner's work disk.
+        self.assertIn("DISK_ARGS=(--disk-path lean-eval)\n", run)
+        self.assertIn('if [ "$RUNNER_POOL" = baif ]; then\n            DISK_ARGS+=(--disk-min-budget-gb 100)', run)
+        self.assertIn('"${SHARED_HOST_ARGS[@]}" "${DISK_ARGS[@]}" -- \\', run)
+        outcome = ATTEMPT.split("      - name: Record attempt outcome\n", 1)[1]
+        self.assertIn('"host_disk_pressure"', outcome)
+
     def test_bwrap_profile_never_touches_another_tenant(self) -> None:
         script = (ROOT / "scripts/install_bwrap.sh").read_text(encoding="utf-8")
         self.assertNotIn("palomar-bwrap", script)
@@ -218,7 +239,7 @@ class AttemptWorkflowTests(unittest.TestCase):
     def test_shared_host_memory_classification_is_wired(self) -> None:
         run = ATTEMPT.split("      - name: Run evaluate_submission.py\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("SHARED_HOST_ARGS+=(--shared-host)", run)
-        self.assertIn('"${SHARED_HOST_ARGS[@]}" -- \\', run)
+        self.assertIn('"${SHARED_HOST_ARGS[@]}" "${DISK_ARGS[@]}" -- \\', run)
         outcome = ATTEMPT.split("      - name: Record attempt outcome\n", 1)[1]
         self.assertIn("if: always()", outcome)
         self.assertIn('"host_memory_pressure"', outcome)
@@ -236,6 +257,12 @@ class SubmissionWorkflowTests(unittest.TestCase):
         self.assertIn(f"      - name: {watchdog.HOLD_STEP}\n", normalize)
         self.assertLess(normalize.index(watchdog.HOLD_STEP),
                         normalize.index("Require a completed final evaluation"))
+
+    def test_evaluation_state_passes_the_final_attempts_resource_report(self) -> None:
+        state = job(SUBMISSION, "evaluation_state")
+        self.assertIn("--resource-report /tmp/evaluation-results/resource-report.json", state)
+        self.assertLess(state.index("evaluation evidence comes from another run attempt"),
+                        state.index("--resource-report"))
 
     def test_escalation_receives_the_standard_attempt_outputs(self) -> None:
         escalation = job(SUBMISSION, "escalation")

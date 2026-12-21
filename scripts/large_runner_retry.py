@@ -8,6 +8,12 @@ An infrastructure failure of the standard attempt (held because no runner pool
 serves it, runner lost, or killed by a shared host under memory pressure) is
 neither a resource failure of the submission nor a reason to escalate: the
 attempt is retried on the same tier by the runner-pool watchdog instead.
+
+A build that exceeded the evaluation disk limit (`disk_limit_exceeded`) is the
+submission's own resource failure but does not escalate either: the large
+tier offers more memory and time, not more disk (BAIF large slots have smaller
+disks than standard ones), so a large attempt would fill its disk again. The
+standard attempt's failure becomes the final evaluation result instead.
 """
 from __future__ import annotations
 
@@ -16,6 +22,11 @@ import json
 import pathlib
 import re
 
+try:
+    from .run_with_resource_report import disk_limit_message
+except ImportError:
+    from run_with_resource_report import disk_limit_message
+
 LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?')
 ALLOWLIST_MESSAGE = (
     'Your submission appears to need a larger runner. Larger-runner retries '
@@ -23,6 +34,11 @@ ALLOWLIST_MESSAGE = (
     '(@kim-em) to add your GitHub username to the larger-runner allowlist, '
     'then resubmit. This is not a rejection of your proof.'
 )
+# Resource failures that a larger runner would not fix.
+NOT_ESCALATED = {'disk_limit_exceeded'}
+# Reported by the attempt itself; the attempt's infrastructure_failure output
+# normally carries these already.
+INFRASTRUCTURE_REASONS = {'host_memory_pressure', 'host_disk_pressure'}
 
 
 def allowlisted(login: str, entries: object) -> bool:
@@ -67,9 +83,16 @@ def receipt_from(receipt: pathlib.Path | None, run_attempt: str) -> bool:
     return isinstance(value, dict) and str(value.get('workflow_run_attempt')) == run_attempt
 
 
+def escalating_failure(job: dict, report: dict | None) -> str | None:
+    """The resource failure that would buy a larger runner, if any."""
+    reason = resource_failure(job, report)
+    return None if reason in NOT_ESCALATED | INFRASTRUCTURE_REASONS else reason
+
+
 def decide(login: str, entries: object, job: dict, report: dict | None = None,
            infrastructure: bool = False) -> dict:
-    if infrastructure:
+    reason = resource_failure(job, report)
+    if infrastructure or reason in INFRASTRUCTURE_REASONS:
         return {
             'retry': False,
             'resource_reason': None,
@@ -79,7 +102,15 @@ def decide(login: str, entries: object, job: dict, report: dict | None = None,
                         'verdict on the submission; it will be evaluated again '
                         'automatically.'),
         }
-    reason = resource_failure(job, report)
+    if reason in NOT_ESCALATED:
+        disk = report.get('disk') if report else None
+        return {
+            'retry': False,
+            'resource_reason': reason,
+            'allowlist_required': False,
+            'infrastructure_failure': False,
+            'message': disk_limit_message(disk.get('limit_bytes') if isinstance(disk, dict) else None),
+        }
     allowed = reason is not None and allowlisted(login, entries)
     blocked = reason is not None and not allowed
     return {
@@ -119,7 +150,7 @@ def main() -> int:
         # An older attempt's same-named artifact says nothing about this one.
         report = None
     entries = (json.loads(args.allowlist.read_text())
-               if not infrastructure and resource_failure(job, report) else [])
+               if not infrastructure and escalating_failure(job, report) else [])
     result = decide(args.submitter, entries, job, report, infrastructure)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     print('retry=' + str(result['retry']).lower())

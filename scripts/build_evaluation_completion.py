@@ -34,6 +34,22 @@ def _object(path: pathlib.Path, label: str) -> dict[str, object]:
     return value
 
 
+# Resource reasons from the final attempt's report with their own reason code.
+RESOURCE_REASON_CODES = {"disk_limit_exceeded": "evaluation_disk_limit_exceeded"}
+
+
+def resource_reason(path: pathlib.Path | None) -> str | None:
+    """The final attempt's `resource_reason`, if its report is readable."""
+    if path is None:
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    reason = value.get("resource_reason") if isinstance(value, dict) else None
+    return reason if isinstance(reason, str) else None
+
+
 def build(
     *,
     archive_completion: pathlib.Path,
@@ -48,6 +64,7 @@ def build(
     current_run_attempt: int,
     allowlist_required: bool = False,
     evaluation_attempt: int = 1,
+    resource_report: pathlib.Path | None = None,
 ) -> dict[str, object]:
     if not 1 <= evaluation_attempt <= 32:
         raise ValueError("evaluation attempt is out of range")
@@ -91,11 +108,15 @@ def build(
     if timestamp(receipt["started_at"], "started_at") <= archive_time:
         raise ValueError("evaluation start must follow archive completion")
     if evaluate_result == "failure":
+        # A build that filled the evaluation disk stays retryable: nothing
+        # retries it automatically, but an operator re-run on a runner with
+        # more disk may still record a verdict.
         outcome: dict[str, object] = {
             "status": "failed",
             "reason_code": (
                 "large_runner_allowlist_required" if allowlist_required
-                else "evaluation_pipeline_failed"
+                else RESOURCE_REASON_CODES.get(resource_reason(resource_report) or "",
+                                               "evaluation_pipeline_failed")
             ),
             "retryable": not allowlist_required,
         }
@@ -149,6 +170,8 @@ def main() -> int:
     parser.add_argument("--statement-revision", type=int, required=True)
     parser.add_argument("--runner-tier", choices=("standard", "large"), required=True)
     parser.add_argument("--evaluation-attempt", type=int, default=1)
+    parser.add_argument("--resource-report", type=pathlib.Path,
+                        help="the final attempt's resource-report.json")
     parser.add_argument("--output", type=pathlib.Path, required=True)
     args = parser.parse_args()
     try:
@@ -173,6 +196,7 @@ def main() -> int:
             },
             allowlist_required=args.allowlist_required == "true",
             evaluation_attempt=args.evaluation_attempt,
+            resource_report=args.resource_report,
         )
     except ValueError as error:
         parser.error(str(error))
