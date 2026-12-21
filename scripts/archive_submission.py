@@ -59,6 +59,21 @@ DEFAULT_AUDIT_REPO = "leanprover/lean-eval-audit"
 PUSH_RETRY_ATTEMPTS = 5
 
 
+def _http_error_body(exc: urllib.error.HTTPError) -> str:
+    """Read and close an HTTPError's body, tolerating a truncated response.
+
+    GitHub sometimes drops the connection before sending the advertised
+    error body. Losing the body must not replace the HTTP status, which
+    callers use to decide whether to retry.
+    """
+    try:
+        return exc.read().decode("utf-8", errors="replace")
+    except (http.client.HTTPException, OSError) as read_exc:
+        return f"<error body unavailable: {read_exc!r}>"
+    finally:
+        exc.close()
+
+
 def _get_json_response(request: urllib.request.Request) -> object:
     """Retry idempotent reads, including response-body timeouts and resets."""
     for attempt in range(1, PUSH_RETRY_ATTEMPTS + 1):
@@ -770,10 +785,7 @@ def _read_archive_blob_at_commit(
     try:
         contents = _get_json_response(req)
     except urllib.error.HTTPError as exc:
-        try:
-            body = exc.read().decode("utf-8", errors="replace")
-        finally:
-            exc.close()
+        body = _http_error_body(exc)
         sys.exit(
             f"could not verify archived ciphertext at {archive_commit}:{archive_path} "
             f"({exc.code}): {body}"
@@ -821,10 +833,7 @@ def _read_archive_blob_at_commit(
     try:
         blob = _get_json_response(blob_req)
     except urllib.error.HTTPError as exc:
-        try:
-            body = exc.read().decode("utf-8", errors="replace")
-        finally:
-            exc.close()
+        body = _http_error_body(exc)
         sys.exit(
             f"could not read archived ciphertext blob {blob_sha} ({exc.code}): {body}"
         )
@@ -1134,12 +1143,10 @@ def _api_get(*, audit_repo: str, token: str, path: str) -> dict | None:
     try:
         return _get_json_response(req)
     except urllib.error.HTTPError as exc:
-        try:
-            if exc.code == 404:
-                return None
-            body = exc.read().decode("utf-8", errors="replace")
-        finally:
+        if exc.code == 404:
             exc.close()
+            return None
+        body = _http_error_body(exc)
         sys.exit(f"Contents API GET {path} failed ({exc.code}):\n{body}")
 
 
@@ -1161,10 +1168,7 @@ def _latest_path_commit(*, audit_repo: str, token: str, path: str) -> str:
     try:
         payload = _get_json_response(req)
     except urllib.error.HTTPError as exc:
-        try:
-            body = exc.read().decode("utf-8", errors="replace")
-        finally:
-            exc.close()
+        body = _http_error_body(exc)
         sys.exit(
             f"Commits API GET for {path} failed ({exc.code}): {body}"
         )
@@ -1289,10 +1293,7 @@ def _put_contents(
             commit_sha = commit.get("sha") if isinstance(commit, dict) else None
             return commit_sha if isinstance(commit_sha, str) else None
         except urllib.error.HTTPError as exc:
-            try:
-                err_body = exc.read().decode("utf-8", errors="replace")
-            finally:
-                exc.close()
+            err_body = _http_error_body(exc)
             if exc.code == 409 or (exc.code == 422 and _is_sha_conflict(err_body)):
                 # The path's state changed between our GET and this PUT: a
                 # 422 `"sha" wasn't supplied` means it now exists though we
