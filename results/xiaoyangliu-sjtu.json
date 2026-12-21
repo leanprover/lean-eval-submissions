@@ -1914,6 +1914,27 @@
         "ref": "260bbc076a5baa80eaa3ef53c9b60c058a828991",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-21T03:59:39Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2968b-99c9-71ff-b2b3-077d815bc2a5"
+      },
+      "problem_id": "sphere_theorem_topological",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_9032e84f9068bffce0f29f1c8aeff3272bbe0e2a4a486ef34c1922a17e30c7c7",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "57c24e35f1b4525403e98fe9c95966d79de0dd4f",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
