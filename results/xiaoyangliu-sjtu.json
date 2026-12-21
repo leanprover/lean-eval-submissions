@@ -1893,6 +1893,27 @@
         "ref": "83b5d0bad6714cb1ed8f6259e835d23b88357c9e",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-21T03:39:51Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29606-9ae9-7499-a093-d62205d04716"
+      },
+      "problem_id": "annals_motivic_invariants",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_4b7cb7521726f400dee3ffdffe71b3c0b9f1e2c9c0f52a52193a5e61e4a0963a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "260bbc076a5baa80eaa3ef53c9b60c058a828991",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
