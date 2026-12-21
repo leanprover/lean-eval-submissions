@@ -49,7 +49,8 @@ on:
       succeeded:
         value: ${{ jobs.evaluate.outputs.succeeded }}
       # `true` when a shared host killed evaluation processes for memory the
-      # attempt did not exceed itself (see run_with_resource_report.py).
+      # attempt did not exceed itself, or the evaluation started on an
+      # already nearly full disk (see run_with_resource_report.py).
       infrastructure_failure:
         value: ${{ jobs.evaluate.outputs.infrastructure_failure }}
       # The run attempt whose runner recorded `succeeded`. Later jobs accept
@@ -444,6 +445,17 @@ jobs:
           if [ "$RUNNER_POOL" = baif ]; then
             SHARED_HOST_ARGS+=(--shared-host)
           fi
+          # Stop a build that fills the job's disk while the runner can still
+          # report: the workspaces under lean-eval/ share the work directory's
+          # filesystem with the runner's own logs. A BAIF slot gets a fresh
+          # 220 GB or larger disk per job, so less than 100 GB free for the
+          # evaluation means the slot, not the submission, is short of disk
+          # (`host_disk_pressure`). GitHub-hosted runners have far less disk;
+          # the default budget applies there.
+          DISK_ARGS=(--disk-path lean-eval)
+          if [ "$RUNNER_POOL" = baif ]; then
+            DISK_ARGS+=(--disk-min-budget-gb 100)
+          fi
           EVALUATION_ARGS=(
             --source-dir /tmp/submission-src
             --generated-root lean-eval/generated
@@ -459,7 +471,7 @@ jobs:
             --deadline '${{ steps.deadline.outputs.epoch }}' \
             --summary /tmp/evaluate-out/summary.json \
             --report /tmp/evaluate-out/resource-report.json \
-            "${SHARED_HOST_ARGS[@]}" -- \
+            "${SHARED_HOST_ARGS[@]}" "${DISK_ARGS[@]}" -- \
             python scripts/evaluate_submission.py "${EVALUATION_ARGS[@]}"
 
       - name: Freeze trusted evaluation terminal receipt
@@ -588,5 +600,11 @@ jobs:
           if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_memory_pressure")' \
               "$REPORT" 2>/dev/null; then
             infrastructure "the evaluation was killed by shared-host memory pressure"
+          fi
+          # The disk was already short when the evaluation started; a full
+          # disk after a fair start is the submission's own disk_limit_exceeded.
+          if python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("resource_reason") != "host_disk_pressure")' \
+              "$REPORT" 2>/dev/null; then
+            infrastructure "the runner's disk was nearly full before the evaluation started"
           fi
           echo "infrastructure_failure=$infrastructure_failure" >> "$GITHUB_OUTPUT"

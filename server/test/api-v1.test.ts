@@ -3619,6 +3619,45 @@ describe("browser OAuth and owner routes in workerd", () => {
     });
   });
 
+  it("explains an exceeded evaluation disk limit in owner status", async () => {
+    const state = new MemoryState();
+    const submissionId = "019debcf-cb48-7000-8000-000000000001";
+    const base = acceptedView(submissionId);
+    if (base.schema_version !== 2 || base.evaluation.status !== "accepted") throw new Error("expected accepted fixture");
+    state.views.set(submissionId, {
+      ...base,
+      evaluation: {
+        event_id: base.evaluation.event_id,
+        occurred_at: base.evaluation.occurred_at,
+        attempt: base.evaluation.attempt,
+        benchmark_repository: base.evaluation.benchmark_repository,
+        benchmark_commit: base.evaluation.benchmark_commit,
+        toolchain: base.evaluation.toolchain,
+        status: "failed",
+        reason_code: "evaluation_disk_limit_exceeded",
+        retryable: true,
+      },
+    });
+    const alice: BrowserSession = {
+      kind: "browser_session", login: "alice", github_id: 42,
+      issued_at: Math.floor(NOW_MS / 1000), expires_at: Math.floor(NOW_MS / 1000) + 3600,
+    };
+    const response = await handleRequest(
+      new Request(`https://submit.test/api/v1/submissions/${submissionId}`, {
+        headers: { authorization: `Bearer ${await signToken(SECRET, alice)}` },
+      }),
+      ENV, LIFECYCLE, { now: () => NOW_MS, state },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      evaluation: {
+        status: "failed",
+        reason_code: "evaluation_disk_limit_exceeded",
+        message: "The build exceeded the evaluation disk limit, so the evaluation was stopped. The submission could not be evaluated as submitted; reduce the size of its build output and resubmit.",
+      },
+    });
+  });
+
   it("returns owner status, appends metadata, and rejects the dormant reverse route", async () => {
     const state = new MemoryState();
     const submissionId = "019debcf-cb48-7000-8000-000000000001";

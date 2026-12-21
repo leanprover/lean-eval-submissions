@@ -2223,7 +2223,18 @@ async function resultCompleted(
   }, outcome.created ? 201 : 200);
 }
 
+// Owner-facing explanations of evaluation failures that are not a verdict on
+// the proof. Other failures carry only their reason code.
+const EVALUATION_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  large_runner_allowlist_required: "Your submission appears to need a larger runner. Please ask Kim Morrison (@kim-em) to add your GitHub username to the larger-runner allowlist, then resubmit. This is not a rejection of your proof.",
+  evaluation_disk_limit_exceeded: "The build exceeded the evaluation disk limit, so the evaluation was stopped. The submission could not be evaluated as submitted; reduce the size of its build output and resubmit.",
+};
+
 function statusFor(view: SubmissionView): Record<string, unknown> {
+  const failureMessage = view.evaluation.status === "failed"
+    && Object.hasOwn(EVALUATION_FAILURE_MESSAGES, view.evaluation.reason_code)
+    ? EVALUATION_FAILURE_MESSAGES[view.evaluation.reason_code]
+    : undefined;
   return {
     submission_id: view.submission_id,
     owner: view.owner_login,
@@ -2232,13 +2243,9 @@ function statusFor(view: SubmissionView): Record<string, unknown> {
     production_metadata: view.production_metadata,
     publication_choice: view.publication_choice,
     archive: view.archive,
-    evaluation: view.evaluation.status === "failed"
-      && view.evaluation.reason_code === "large_runner_allowlist_required"
-      ? {
-        ...view.evaluation,
-        message: "Your submission appears to need a larger runner. Please ask Kim Morrison (@kim-em) to add your GitHub username to the larger-runner allowlist, then resubmit. This is not a rejection of your proof.",
-      }
-      : view.evaluation,
+    evaluation: failureMessage === undefined
+      ? view.evaluation
+      : { ...view.evaluation, message: failureMessage },
     result_id: view.result_id,
     result_disposition: view.schema_version === 3 ? view.result_disposition : null,
     dispatch: view.dispatch,

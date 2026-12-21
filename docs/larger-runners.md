@@ -70,6 +70,9 @@ when:
   started: each own-limit event kills one process, so any further kill came
   from slice or host pressure. Counters that cannot be read at the end of a
   failed BAIF job also count as infrastructure;
+- the evaluation started on a disk that was already nearly full: less than
+  100 GB (BAIF) or 20 GB (elsewhere) free above the runner's reserve
+  (`resource_reason: host_disk_pressure`, see "Evaluation disk limit" below);
 - on a BAIF slot, installing bwrap or one of the sandbox probes failed. These
   run before the submission source is unpacked, so they test the slot;
 - the runner could not be identified: a self-hosted runner without the BAIF
@@ -81,6 +84,43 @@ attempt's same-named artifact.
 
 Infrastructure failures never escalate to the large tier, never ask for the
 allowlist, and never reach `evaluation_state`, so State records no outcome.
+
+## Evaluation disk limit
+
+A submission's own `lake build` output can fill the job's disk (on BAIF, the
+slot's fixed-size home disk, which also holds the runner and its logs). If the
+disk fills completely the runner process itself dies, GitHub reports a lost
+runner, and the attempt would be retried as an infrastructure failure only to
+fill the disk again. `run_with_resource_report.py --disk-path lean-eval`
+therefore watches the filesystem holding the build workspaces every two
+seconds and kills the evaluation's process group at once when the free space
+falls below a reserve of 8 GB, or 2% of the disk if larger. The reserve leaves
+room for the runner to write its logs, upload the resource report and record
+the outcome; overrunning it within one poll would take a sustained write rate
+of several GB/s. A disk already below the reserve when the evaluation would
+start does not start it, and a build that fails between two polls is checked
+once more after it exits.
+
+The stop is the submission's own resource failure
+(`resource_reason: disk_limit_exceeded`) when the evaluation started with at
+least 100 GB (BAIF) or 20 GB (elsewhere) free above the reserve. Each job owns
+its disk, so the space that ran out was then used by the evaluation itself.
+The attempt fails normally, State records `evaluation_disk_limit_exceeded`
+(retryable, so an operator re-run on a larger disk can still record a verdict,
+but nothing re-runs it automatically), and the submission status API explains:
+
+> The build exceeded the evaluation disk limit, so the evaluation was stopped.
+> The submission could not be evaluated as submitted; reduce the size of its
+> build output and resubmit.
+
+The run's annotations and the escalation summary add the limit in GB. A disk
+limit does not escalate to the large tier: larger runners have more memory and
+time, not more disk (BAIF large slots have smaller disks than standard ones),
+so a large attempt would fill its disk again. A full disk also takes
+precedence over an out-of-memory signal seen at the same time, so it never
+buys an escalation. A disk with less than the
+minimum free when the evaluation started is `host_disk_pressure`, an
+infrastructure failure retried like a lost runner.
 
 ## Runner-pool watchdog
 
@@ -181,5 +221,6 @@ negative proof verdicts, heartbeat limits, user cancellation, and setup or
 download failures do not trigger escalation. A signal exit is evidence for
 trying more resources, not proof that memory was exhausted.
 
-A failed larger attempt ends evaluation; there is no additional escalation
+A build that exceeded the evaluation disk limit does not escalate (see
+above). A failed larger attempt ends evaluation; there is no additional escalation
 tier. Only infrastructure failures are retried, on the same tier.

@@ -84,6 +84,28 @@ class EvaluationCompletionTests(unittest.TestCase):
         self.assertEqual(self.complete(results=None, evaluate_result='failure', allowlist_required=True)['outcome'], {
             'status': 'failed', 'reason_code': 'large_runner_allowlist_required', 'retryable': False})
 
+    def test_disk_limit_failure_has_its_own_retryable_reason(self):
+        self.freeze('failure', results=False)
+        report = self.root / 'resource-report.json'
+        report.write_text(json.dumps({'exit_code': -15, 'resource_reason': 'disk_limit_exceeded'}))
+        self.assertEqual(self.complete(results=None, evaluate_result='failure', resource_report=report)['outcome'], {
+            'status': 'failed', 'reason_code': 'evaluation_disk_limit_exceeded', 'retryable': True})
+        # Other resource reasons, unreadable or missing reports keep the generic code.
+        for content in [json.dumps({'resource_reason': 'out_of_memory'}), '{', '[]',
+                        json.dumps({'resource_reason': None})]:
+            report.write_text(content)
+            self.assertEqual(self.complete(results=None, evaluate_result='failure',
+                                           resource_report=report)['outcome']['reason_code'],
+                             'evaluation_pipeline_failed')
+        self.assertEqual(self.complete(results=None, evaluate_result='failure',
+                                       resource_report=self.root / 'missing.json')['outcome']['reason_code'],
+                         'evaluation_pipeline_failed')
+
+    def test_disk_limit_report_never_changes_a_completed_evaluation(self):
+        report = self.root / 'resource-report.json'
+        report.write_text(json.dumps({'resource_reason': 'disk_limit_exceeded'}))
+        self.assertEqual(self.complete(resource_report=report)['outcome']['status'], 'accepted')
+
     def test_success_requires_results(self):
         with self.assertRaisesRegex(ValueError, 'requires results'):
             self.complete(results=None)

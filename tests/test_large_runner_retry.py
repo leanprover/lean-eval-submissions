@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from large_runner_retry import allowlisted, decide, infrastructure_failure, receipt_from  # noqa: E402
 import run_with_resource_report  # noqa: E402
 
+GB = run_with_resource_report.GB
+
 
 def job(conclusion: str = 'success', step: str = 'success') -> dict:
     return {'name': 'evaluate_standard / evaluate', 'conclusion': conclusion,
@@ -255,6 +257,174 @@ class RetryTests(unittest.TestCase):
                 self.assertEqual(run_with_resource_report.limit_oom_count(), 2)
             with patch.object(run_with_resource_report, 'own_cgroup_events', return_value=None):
                 self.assertEqual(run_with_resource_report.limit_oom_count(), 0)
+
+    def run_with_disk(self, available_at_start: int, available_later: int,
+                      child: str = 'import time; time.sleep(120)',
+                      min_budget: int = 20 * GB) -> tuple[int, dict, float]:
+        # One 250 GB disk with the default 8 GB reserve.
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, available_at_start)
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'disk.json'
+            started = time.monotonic()
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0), \
+                    patch.object(run_with_resource_report, 'disk_usage',
+                                 return_value=(250 * GB, available_later)):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', child], report, timeout_seconds=600,
+                    oom_poll_seconds=0.1, disks=[disk], disk_poll_seconds=0.1,
+                    disk_min_budget=min_budget)
+            return code, json.loads(report.read_text()), time.monotonic() - started
+
+    def test_a_build_filling_the_disk_is_stopped_as_its_own_resource_failure(self) -> None:
+        # The evaluation started with 240 GB free and then used all but the
+        # reserve: stop it before the runner process runs out of disk.
+        code, report, elapsed = self.run_with_disk(240 * GB, 7 * GB)
+        self.assertLess(elapsed, 30)
+        self.assertEqual(code, 75)
+        self.assertEqual(report['resource_reason'], 'disk_limit_exceeded')
+        self.assertEqual(report['disk'], {'limit_bytes': 232 * GB, 'reserve_bytes': 8 * GB,
+                                          'available_at_start_bytes': 240 * GB,
+                                          'total_bytes': 250 * GB})
+        result = decide('alice', ['alice'], job('failure', 'failure'), report)
+        self.assertEqual((result['retry'], result['allowlist_required'],
+                          result['infrastructure_failure']), (False, False, False))
+        self.assertEqual(result['resource_reason'], 'disk_limit_exceeded')
+        self.assertIn('exceeded the evaluation disk limit (about 232 GB)', result['message'])
+
+    def test_a_disk_already_short_at_the_start_is_infrastructure(self) -> None:
+        # Only 18 GB above the reserve when the evaluation started: the runner
+        # did not offer the evaluation its disk, whatever filled the rest.
+        code, report, _ = self.run_with_disk(26 * GB, 1 * GB)
+        self.assertEqual(code, 75)
+        self.assertEqual(report['resource_reason'], 'host_disk_pressure')
+        self.assertEqual(report['disk']['limit_bytes'], 18 * GB)
+        for entries in ([], ['alice']):
+            result = decide('alice', entries, job('failure', 'failure'), report)
+            self.assertEqual((result['retry'], result['allowlist_required'],
+                              result['infrastructure_failure']), (False, False, True))
+        # The minimum budget is the caller's (BAIF asks for 100 GB).
+        _, report, _ = self.run_with_disk(100 * GB, 1 * GB, min_budget=100 * GB)
+        self.assertEqual(report['resource_reason'], 'host_disk_pressure')
+        _, report, _ = self.run_with_disk(108 * GB, 1 * GB, min_budget=100 * GB)
+        self.assertEqual(report['resource_reason'], 'disk_limit_exceeded')
+
+    def test_disk_watch_leaves_ordinary_evaluations_alone(self) -> None:
+        for child, expected_code in (('pass', 0), ('raise SystemExit(1)', 1)):
+            code, report, _ = self.run_with_disk(240 * GB, 100 * GB, child=child)
+            self.assertEqual(code, expected_code)
+            self.assertIsNone(report['resource_reason'])
+            self.assertNotIn('disk', report)
+
+    def test_a_full_disk_outranks_a_concurrent_oom_and_never_escalates(self) -> None:
+        # The large tier has more memory but less disk: an OOM counted while
+        # the disk was full must not buy a larger runner.
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'both.json'
+            with patch.object(run_with_resource_report, 'oom_count', side_effect=[0, 1]), \
+                    patch.object(run_with_resource_report, 'disk_usage', return_value=(250 * GB, 0)):
+                run_with_resource_report.run(
+                    [sys.executable, '-c', 'import time; time.sleep(120)'], report,
+                    timeout_seconds=600, disks=[disk], disk_poll_seconds=0.1)
+            document = json.loads(report.read_text())
+        self.assertEqual(document['resource_reason'], 'disk_limit_exceeded')
+        self.assertFalse(decide('alice', ['alice'], job('failure', 'failure'), document)['retry'])
+
+    def test_a_disk_short_before_launch_is_infrastructure_without_running(self) -> None:
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 1 * GB)
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'short.json'
+            marker = pathlib.Path(directory) / 'ran'
+            code = run_with_resource_report.run(
+                [sys.executable, '-c', f'open({str(marker)!r}, "w")'], report, disks=[disk])
+            self.assertFalse(marker.exists())
+            self.assertEqual(code, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'host_disk_pressure')
+
+    def test_a_disk_filled_between_polls_is_caught_when_the_build_fails(self) -> None:
+        # The build dies at once with ENOSPC, before the next poll.
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
+        readings = iter([(250 * GB, 200 * GB)])
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'enospc.json'
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0), \
+                    patch.object(run_with_resource_report, 'disk_usage',
+                                 side_effect=lambda path: next(readings, (250 * GB, 1 * GB))):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', 'print("No space left on device"); raise SystemExit(1)'],
+                    report, disks=[disk], disk_poll_seconds=60)
+            self.assertEqual(code, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'disk_limit_exceeded')
+
+    def test_a_disk_stop_kills_descendants_that_ignore_sigterm(self) -> None:
+        disk = run_with_resource_report.WatchedDisk('/watched', 250 * GB, 8 * GB, 240 * GB)
+        child = ('import signal, subprocess, sys, time; '
+                 'subprocess.Popen([sys.executable, "-c", "import signal, time; '
+                 'signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"]); '
+                 'signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)')
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'stubborn.json'
+            started = time.monotonic()
+            with patch.object(run_with_resource_report, 'oom_count', return_value=0), \
+                    patch.object(run_with_resource_report, 'disk_usage',
+                                 side_effect=[(250 * GB, 100 * GB)] + [(250 * GB, 0)] * 100):
+                code = run_with_resource_report.run(
+                    [sys.executable, '-c', child], report, timeout_seconds=600,
+                    disks=[disk], disk_poll_seconds=0.5)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertEqual(code, 75)
+
+    def test_watched_disks_reserve_space_for_the_runner(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            nested = pathlib.Path(directory) / 'nested'
+            nested.mkdir()
+            sizes = {directory: (400 * GB, 300 * GB)}
+            with patch.object(run_with_resource_report, 'disk_usage',
+                              side_effect=lambda path: sizes.get(path, (100 * GB, 50 * GB))):
+                # The same filesystem is watched once; a missing path is skipped.
+                disks = run_with_resource_report.watch_disks(
+                    [directory, str(nested), str(nested / 'missing')], 8)
+            self.assertEqual(disks, [run_with_resource_report.WatchedDisk(
+                directory, 400 * GB, 8 * GB, 300 * GB)])
+            # 2% of a large disk exceeds the 8 GB floor.
+            with patch.object(run_with_resource_report, 'disk_usage',
+                              return_value=(1000 * GB, 900 * GB)):
+                disk, = run_with_resource_report.watch_disks([directory], 8)
+            self.assertEqual((disk.reserve, disk.budget), (20 * GB, 880 * GB))
+
+    def test_disk_watch_cli_reports_a_real_full_disk(self) -> None:
+        # A reserve larger than any real disk: the first poll finds it full.
+        with tempfile.TemporaryDirectory() as directory:
+            report = pathlib.Path(directory) / 'report.json'
+            result = subprocess.run([
+                sys.executable, str(ROOT / 'scripts/run_with_resource_report.py'),
+                '--report', str(report), '--disk-path', directory,
+                '--disk-reserve-gb', '1000000', '--disk-poll-seconds', '0.1', '--',
+                sys.executable, '-c', 'import time; time.sleep(120)',
+            ], capture_output=True, text=True, timeout=60, check=False)
+            self.assertEqual(result.returncode, 75)
+            self.assertEqual(json.loads(report.read_text())['resource_reason'], 'host_disk_pressure')
+            self.assertIn('::error::', result.stdout)
+
+    def test_cli_does_not_read_the_allowlist_for_a_disk_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / 'jobs.json').write_text(json.dumps({'jobs': [job('failure', 'failure')]}))
+            (root / 'allowlist.json').write_text('not json')
+            (root / 'report.json').write_text(json.dumps({
+                'exit_code': -15, 'resource_reason': 'disk_limit_exceeded',
+                'disk': {'limit_bytes': 300 * GB}}))
+            result = subprocess.run([
+                sys.executable, str(ROOT / 'scripts/large_runner_retry.py'),
+                '--submitter', 'alice', '--allowlist', str(root / 'allowlist.json'),
+                '--jobs', str(root / 'jobs.json'), '--report', str(root / 'report.json'),
+                '--output', str(root / 'decision.json'),
+                '--standard-succeeded', 'false', '--standard-infrastructure-failure', 'false',
+            ], capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout.split(), [
+                'retry=false', 'allowlist_required=false', 'infrastructure_failure=false'])
+            message = json.loads((root / 'decision.json').read_text())['message']
+            self.assertIn('about 300 GB', message)
 
     def test_normalizer_selects_only_the_final_attempt(self) -> None:
         text = (ROOT / '.github/workflows/submission.yml').read_text()
