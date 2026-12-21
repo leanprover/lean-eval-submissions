@@ -2019,6 +2019,27 @@
         "ref": "bc170e01e6d5a5451403e89cd9a7bced92124aaf",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-21T06:28:21Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29728-00d9-7129-8217-dd5d48f5971c"
+      },
+      "problem_id": "annals_bose_gases",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_d475879cdb6fc059ae68e152ad2192f99f4c242043af3d96512f969bfa216e83",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "2faeda4900087cd4b6a8cadba58280a2969704b1",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
