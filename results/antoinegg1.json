@@ -821,6 +821,34 @@
         "ref": "594ad6a5261eaa3caae4e3106a4e4a7d9eb52775",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-21T00:42:58Z",
+      "benchmark_commit": "ce328bef0e1a591340e97374b06ac78f2c78d94c",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2909a-6801-73ed-8f7e-c6188d3d97ba"
+      },
+      "problem_id": "two_ninety_theorem",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Sol (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator + Lean v4.36.0 port",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator and ported to Lean v4.36.0; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Sol (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator, ported to Lean v4.36.0 + Mathlib fc4f59e5. Pure Mathlib proof (0 LeanPool imports; 6,174 Lean files; 737,285 lines; NOTICE included). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with cold comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, 18,816s on 32 CPUs, 167.2 GiB peak RAM; large-runner candidate, permitted axioms propext, Classical.choice, Quot.sound)."
+      },
+      "result_id": "r2_851399e5b9809266e1f3cda56541366baec53fcb11321799ff70b6060afa3060",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "8165d60fc7f158246579b578946a1d519f1c1de6",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
