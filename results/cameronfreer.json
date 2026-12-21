@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-21T03:16:28Z",
+      "benchmark_commit": "955c06778e9283f432c11c1ff641049c51035c3f",
+      "declared_model": "Astra 6.3 + lean4-skills + lean-lsp-mcp",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a295d2-1d69-7722-8899-1f25fde44e78"
+      },
+      "problem_id": "annals_erdos_supersingular_primes",
+      "production_metadata": {
+        "billing_mode": "subscription",
+        "component_models": [
+          "GPT 6.3 Astra"
+        ],
+        "harness": "lean4-skills, lean-lsp-mcp, ChatGPT Pro, Codex",
+        "human_involvement": "Cameron Freer directed the problem search, selected Bennett–Siksek for follow-up, and requested successive proof simplifications and reductions in the effective abc dependencies.",
+        "notes": "The proof applies an adapted subset of the Apache-2.0 effective abc formalization from openai/math (d8a83e95f2784780115951f4e26343f0de305676) to a single triple near the larger endpoint of the arithmetic progression. For nonzero y and d, it establishes a linear bound on the exponent for k ≥ 9, without requiring primality.  A subsequent Codex pass using lean4-skills and lean-lsp-mcp simplified the progression, tensor-height and diagonal arguments and reduced the explicit cutoff by a factor of four to 50005 × 10^2999.  The initial GPT Pro work took approximately 3 hours, including exploration of alternative approaches and dependency pruning. Several more hours were spent in Codex with lean4-skills and lean-lsp-mcp to refine it further. Precise timing, token counts and API-equivalent cost are unknown.  A 245-line Lean application of an adapted and simplified subset of OpenAI’s effective abc formalization. The elementary progression argument takes 89 lines and establishes a stronger linear bound on the exponent without requiring primality. The actual Bennett–Siksek reduction, assuming the weak abc bound, takes just 122 lines including the final exponential comparison.  Separately, we simplified parts of the underlying OpenAI development, which now contributes 87,934 reachable lines.",
+        "prompt": "Selected prompts from an iterative conversation: “See if you can simplify Bennett-Siksek even further, and minimize the import surface area of effective abc” and “good, see what you can do to simplify the tensor-height obstruction”",
+        "web_access": true
+      },
+      "result_id": "r2_7de3ea3e54e11423413801aef1604b449a14cc23ccb929ce8f2819865c77620f",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "b03531cd73228e4236e46cac87a2a980fa57f0ad",
+        "repo": "cameronfreer/lean-eval-bennett-siksek"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "cameronfreer"
+}
