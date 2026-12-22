@@ -222,7 +222,7 @@ class AttemptWorkflowTests(unittest.TestCase):
         run = ATTEMPT.split("      - name: Run evaluate_submission.py\n", 1)[1].split("\n      - ", 1)[0]
         # The workspaces live under lean-eval/, on the runner's work disk.
         self.assertIn("DISK_ARGS=(--disk-path lean-eval)\n", run)
-        self.assertIn('if [ "$RUNNER_POOL" = baif ]; then\n            DISK_ARGS+=(--disk-min-budget-gb 100)', run)
+        self.assertIn('if [ "$RUNNER_POOL" = baif ]; then\n            DISK_ARGS+=(--disk-min-budget-gb 60)', run)
         self.assertIn('"${SHARED_HOST_ARGS[@]}" "${DISK_ARGS[@]}" -- \\', run)
         outcome = ATTEMPT.split("      - name: Record attempt outcome\n", 1)[1]
         self.assertIn('"host_disk_pressure"', outcome)

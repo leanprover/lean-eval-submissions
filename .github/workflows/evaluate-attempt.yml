@@ -448,13 +448,13 @@ jobs:
           # Stop a build that fills the job's disk while the runner can still
           # report: the workspaces under lean-eval/ share the work directory's
           # filesystem with the runner's own logs. A BAIF slot gets a fresh
-          # 220 GB or larger disk per job, so less than 100 GB free for the
-          # evaluation means the slot, not the submission, is short of disk
-          # (`host_disk_pressure`). GitHub-hosted runners have far less disk;
-          # the default budget applies there.
+          # disk of 100 GB or more per job (a standard job peaks around 45 GB),
+          # so less than 60 GB free for the evaluation means the slot, not the
+          # submission, is short of disk (`host_disk_pressure`). GitHub-hosted
+          # runners have far less disk; the default budget applies there.
           DISK_ARGS=(--disk-path lean-eval)
           if [ "$RUNNER_POOL" = baif ]; then
-            DISK_ARGS+=(--disk-min-budget-gb 100)
+            DISK_ARGS+=(--disk-min-budget-gb 60)
           fi
           EVALUATION_ARGS=(
             --source-dir /tmp/submission-src
