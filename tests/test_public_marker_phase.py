@@ -318,18 +318,65 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
         self.assertEqual(paths, ["/phase-proof"])
 
     def test_pre_marker_worker_error_keeps_only_closed_codes(self):
+        body = {"error": "marker_failed", "reason": "evidence_incomplete"}
+        failure, _, _ = self.run_pre_marker(lambda path, n, journal: (500, body) if path == "/phase-proof" else (200, journal))
+        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 500, "worker_body": "worker_error",
+                                   "worker_error": "marker_failed", "worker_reason": "evidence_incomplete",
+                                   "body_bytes": len(json.dumps(body).encode())})
         failure, _, _ = self.run_pre_marker(lambda path, n, journal:
-            (500, {"error": "marker_failed", "reason": "evidence_incomplete"}) if path == "/phase-proof" else (200, journal))
-        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 500,
-                                   "worker_body": "worker_error", "worker_error": "marker_failed", "worker_reason": "evidence_incomplete"})
-        failure, text, _ = self.run_pre_marker(lambda path, n, journal:
             (404, {"error": SECRET, "detail": SECRET}) if path == "/phase-status" else (200, journal))
-        self.assertEqual(failure["stage"], "status")
-        self.assertEqual(failure["worker_body"], "json_other")
+        self.assertEqual((failure["stage"], failure["worker_body"]), ("status", "json_other"))
+        nonce = "a" + "0123456789abcdef" * 3 + "0123456789abcde"
+        for reason in (nonce, "Bad Reason With Spaces"):
+            failure, text, _ = self.run_pre_marker(lambda path, n, journal:
+                (500, {"error": "marker_failed", "reason": reason}) if path == "/phase-proof" else (200, journal))
+            self.assertNotIn("worker_reason", failure)
+            self.assertNotIn(reason, text)
         failure, _, _ = self.run_pre_marker(lambda path, n, journal:
-            (401, {"error": "unauthorized", "reason": "Bad Reason With Spaces"}) if path == "/phase-proof" else (200, journal))
-        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 401,
-                                   "worker_body": "worker_error", "worker_error": "unauthorized"})
+            (401, {"error": "unauthorized", "reason": "evidence_incomplete"}) if path == "/phase-proof" else (200, journal))
+        self.assertNotIn("worker_reason", failure)
+        for odd in ({"error": ["marker_failed"]}, {"error": {"x": 1}}, b"[" * 8000 + b"]" * 8000):
+            failure, _, _ = self.run_pre_marker(lambda path, n, journal: (500, odd) if path == "/phase-proof" else (200, journal))
+            self.assertEqual((failure["stage"], failure["category"]), ("proof", "http_status"))
+            self.assertIn(failure["worker_body"], {"json_other", "non_json"})
+
+    def test_pre_marker_oversized_page_is_classified_through_the_real_client(self):
+        page = b"<html>" + b"x" * 20000 + SECRET.encode() + b"</html>"
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.fixture(temp)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                directory = self.prepared(root)
+                observation = self.observation(directory)
+                response = mock.Mock(status=500, body=page)
+                with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
+                     mock.patch.object(marker.campaign, "diagnostic_request", return_value=response), \
+                     mock.patch.object(marker.campaign, "endpoint_health"), self.assertRaises(ValueError):
+                    marker.run(directory)
+                report = marker.campaign.load(marker.report_path())
+                self.assertEqual(report["pre_marker_failure"], {"stage": "proof", "category": "oversized", "http_status": 500, "body_bytes": len(page)})
+                self.assertNotIn(SECRET, marker.report_path().read_text())
+                with mock.patch.object(marker.campaign, "diagnostic_request", side_effect=marker.ReservationError(SECRET)):
+                    with self.assertRaises(ValueError):
+                        marker.phase_request("status", "/phase-status", {}, SECRET)
+                self.assertEqual(marker.campaign.load(marker.report_path())["pre_marker_failure"], {"stage": "status", "category": "oversized"})
+
+    def test_pre_marker_health_and_start_window_are_classified(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.fixture(temp)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                directory = self.prepared(root)
+                for raised, category in ((marker.campaign.TransientRpcError("x"), "unavailable"),
+                                         (marker.campaign.TransportError("x"), "transport"),
+                                         (AttributeError("x"), "refused")):
+                    with mock.patch.object(marker.campaign, "endpoint_health", side_effect=raised), self.assertRaises(ValueError):
+                        marker.run(directory)
+                    self.assertEqual(marker.campaign.load(marker.report_path())["pre_marker_failure"], {"stage": "health", "category": category})
+                scope = marker.campaign.load(marker.report_path())["scope"]
+                with mock.patch.object(marker.campaign, "endpoint_health"), \
+                     mock.patch.object(marker.time, "time", return_value=scope["start_before"] / 1000 + 1), \
+                     mock.patch.object(marker, "marker_body", side_effect=AssertionError("no marker after expiry")), self.assertRaises(ValueError):
+                    marker.run(directory)
+                self.assertEqual(marker.campaign.load(marker.report_path())["pre_marker_failure"], {"stage": "start_window", "category": "expired"})
 
     def test_pre_marker_journal_failures_name_only_fixed_fields(self):
         def mismatch(path, n, journal):

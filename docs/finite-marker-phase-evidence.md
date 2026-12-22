@@ -59,11 +59,13 @@ has at most20 events and8192 encoded bytes; the public report has a16384-byte ca
 The client checks the event sequence and independently rederives outcomes.
 
 A stop before the journal claim records one `pre_marker_failure`: a fixed stage
-(`health`, `marker_preparation`, `oidc_mint`, `proof`, `status`) and category
-(transport, HTTP status, malformed JSON, invalid, unprepared or mismatched journal,
-refusal). It adds only the integer HTTP status, a closed Worker error code with a
-lowercase reason code, response byte length, and the names of fixed journal fields
-that differ. Response text, including a provider error page, is never exported.
+(`health`, `start_window`, `marker_preparation`, `oidc_mint`, `proof`, `status`) and
+category (transport, unavailable, HTTP status, oversized, malformed JSON, invalid,
+unprepared or mismatched journal, expired, refusal). It adds only the integer HTTP
+status, the response byte length, a Worker error code from a closed set, an exact
+`marker_failed` reason literal, and the names of fixed journal fields that differ.
+Unknown reasons and all response text, including a provider error page, are never
+exported.
 
 `started` records the application boundary immediately before the SDK call; it
 does not prove that the provider admitted the request. No SDK lifecycle hooks,
