@@ -204,7 +204,7 @@ def token(timeout=30):
     response = campaign.diagnostic_request("GET", os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=lean-eval-replay-staging",
         {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}, None, timeout, None, "oidc_mint")
     require(response.status == 200)
-    value = json.loads(response.body)["value"]
+    value = parse_json(response.body)["value"]
     require(isinstance(value, str) and 0 < len(value) <= 8192)
     return value
 
@@ -326,9 +326,12 @@ def run(directory):
         campaign.endpoint_health(f"https://{SERVICE}.lean-eval.workers.dev", receipt)
     except campaign.TransientRpcError:
         stop_before_marker("health", "unavailable")  # 429/5xx health response
-    except (campaign.TransportError, http.client.HTTPException, ReservationError):
+    except ReservationError:
+        stop_before_marker("health", "oversized")
+    except (campaign.TransportError, http.client.HTTPException):
         stop_before_marker("health", "transport")
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        # Includes non-200 statuses the shared helper does not treat as transient.
         stop_before_marker("health", "refused")
     scope = json.loads(config["vars"]["MARKER_PHASE_SCOPE"])
     if not int(time.time() * 1000) < scope["start_before"]:

@@ -367,6 +367,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                 directory = self.prepared(root)
                 for raised, category in ((marker.campaign.TransientRpcError("x"), "unavailable"),
                                          (marker.campaign.TransportError("x"), "transport"),
+                                         (marker.ReservationError("x"), "oversized"),
                                          (AttributeError("x"), "refused")):
                     with mock.patch.object(marker.campaign, "endpoint_health", side_effect=raised), self.assertRaises(ValueError):
                         marker.run(directory)
@@ -404,6 +405,13 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
         self.assertEqual(failure["unexpected_journal_fields"], 1)
         failure, _, _ = self.run_pre_marker(lambda path, n, journal: (200, b"not json"))
         self.assertEqual(failure, {"stage": "proof", "category": "malformed_json", "http_status": 200, "body_bytes": 8})
+
+    def test_deeply_nested_oidc_response_is_a_classified_mint_refusal(self):
+        nested = mock.Mock(status=200, body=b"[" * 8000 + b"]" * 8000)
+        with mock.patch.dict(os.environ, {"ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/?x=1",
+                                          "ACTIONS_ID_TOKEN_REQUEST_TOKEN": SECRET}), \
+             mock.patch.object(marker.campaign, "diagnostic_request", return_value=nested), self.assertRaises(ValueError):
+            marker.token()
 
     def test_pre_marker_transport_and_mint_failures_are_classified(self):
         def transport(path, n, journal):

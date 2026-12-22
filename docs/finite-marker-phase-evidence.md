@@ -66,6 +66,8 @@ status, the response byte length, a Worker error code from a closed set, an exac
 `marker_failed` reason literal, and the names of fixed journal fields that differ.
 Unknown reasons and all response text, including a provider error page, are never
 exported.
+Health is `unavailable` only for the shared helper's transient statuses (429, 500,
+502-504); other non-200 health responses are `refused`.
 
 `started` records the application boundary immediately before the SDK call; it
 does not prove that the provider admitted the request. No SDK lifecycle hooks,
