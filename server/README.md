@@ -3,12 +3,12 @@
 This directory contains the Cloudflare Worker that will replace GitHub Issues
 as the submission intake boundary. The tracked production configuration
 enables durable server intake, the model-identity owner and maintainer
-APIs, the headless maintainer session routes, and the result-amendment
-maintainer API, with exactly the reviewed maintainer identity in
-`MODEL_IDENTITY_MAINTAINERS` and `RESULT_AMENDMENT_MAINTAINERS`. Every other
-public lifecycle gate, including the result-amendment owner API and model
-consolidation, is off until a separate reviewed configuration change restores
-it. Staging keeps every lifecycle surface disabled. The emergency rollback posture sets
+APIs, and the headless maintainer session routes, with exactly the reviewed
+maintainer identity in `MODEL_IDENTITY_MAINTAINERS`. Every other public
+lifecycle gate, including the result-amendment owner and maintainer APIs and
+model consolidation, is off and `RESULT_AMENDMENT_MAINTAINERS` is empty until
+a separate reviewed configuration change restores them. Staging keeps every
+lifecycle surface disabled. The emergency rollback posture sets
 `INTAKE_ENABLED=false`, uses `INTAKE_ENABLEMENT_MODE=disabled`, disables every
 public lifecycle gate, and clears both maintainer arrays.
 

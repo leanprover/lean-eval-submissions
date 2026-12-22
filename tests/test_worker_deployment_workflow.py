@@ -1173,19 +1173,12 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         }
         for environment, (configuration, base_url) in expected.items():
             with self.subTest(environment=environment):
-                # Production intake, the model-identity APIs and the
-                # result-amendment maintainer API are tracked on; the result
-                # owner and release APIs stay off until they are re-enabled
-                # separately.
+                # Production intake and the model-identity APIs are tracked on;
+                # the result, result-amendment maintainer and release APIs stay
+                # off until they are re-enabled separately.
                 expected_lifecycle = "false"
-                expected_amendment_maintainer = (
-                    "true" if environment == "production" else "false"
-                )
-                expected_maintainers = (
-                    '[{"github_id":477956,"login":"kim-em"}]'
-                    if environment == "production"
-                    else "[]"
-                )
+                expected_amendment_maintainer = "false"
+                expected_maintainers = "[]"
                 expected_model_identity = (
                     "true" if environment == "production" else "false"
                 )

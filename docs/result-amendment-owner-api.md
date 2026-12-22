@@ -11,14 +11,15 @@ The tracked configuration in `server/wrangler.jsonc` is:
 | Environment | Owner API | Maintainer API and identities | State contract |
 | --- | --- | --- | --- |
 | Staging | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=false`; `RESULT_AMENDMENT_MAINTAINERS=[]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=f410468baefe0eb1e91ec131ded313f0ffad45f0` |
-| Production | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=true`; `RESULT_AMENDMENT_MAINTAINERS=[{"github_id":477956,"login":"kim-em"}]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=e2dd6314f04df175966ff105709b855053949d97` |
+| Production | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=false`; `RESULT_AMENDMENT_MAINTAINERS=[]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=e2dd6314f04df175966ff105709b855053949d97` |
 
 Production health reports the deployed state as
 `result_amendment_owner_api_enabled` and
-`result_amendment_maintainer_api_enabled`. With only the maintainer gate on,
-owners cannot request retractions or problem repairs. The maintainer can still
-override and finalize a retraction (for example after an owner asks for one
-outside the API), and decide any request that is already pending.
+`result_amendment_maintainer_api_enabled`. Both gates are currently off in
+both environments. Enabling only the maintainer gate (with exactly one
+maintainer identity) is a supported configuration: owners cannot request
+retractions or problem repairs, but the maintainer can override and finalize a
+retraction, for example after an owner asks for one outside the API.
 
 Each gate is independent of submission intake and the legacy claim/backfill
 gate. A disabled route returns 404 before authentication, provider access, or a
@@ -76,17 +77,16 @@ evidence, source locators, release state, and State commit are not returned.
 
 Approval, rejection, maintainer override, and terminal retraction use a
 separate, fail-closed maintainer identity boundary and independent feature gate.
-The tracked configuration enables that gate only in production for the exact
-closed maintainer list; staging and every all-false recovery posture remain
-dark. The existing lifecycle callback bearer token still identifies only an automation
+The tracked configuration currently keeps that gate off in both
+environments, as does every all-false recovery posture. The existing lifecycle callback bearer token still identifies only an automation
 client and never grants human maintainer authority; equivalent paths under
 `/internal/` do not exist.
 
 `RESULT_AMENDMENT_MAINTAINERS` is a bounded closed JSON array of exact GitHub
 numeric ID/lowercase-login pairs. Both values must match the authenticated
-session, and IDs and logins must each be unique. The tracked configuration
-contains exactly `kim-em` / GitHub user `477956` in production while staging
-and the all-false recovery posture use the empty array. Rollback validates
+session, and IDs and logins must each be unique. When the gate is enabled the
+list contains exactly `kim-em` / GitHub user `477956`; while it is off, and in
+the all-false recovery posture, it is the empty array. Rollback validates
 the exact configuration but deliberately records only the supported/enabled booleans:
 the allowlist is never copied into health, rollback plans, prestate evidence,
 or workflow summaries.
@@ -226,10 +226,9 @@ corresponding proof and requalify before an owner or maintainer write.
 
 - Production replay and publication remain independently disabled; production
   intake is configured separately.
-- The tracked configuration sets the production maintainer flag true with
-  exactly `kim-em` / GitHub user `477956` and leaves the production owner flag
-  false. Staging stays false with an empty list, and every all-false recovery
-  posture clears both flags and the list.
+- The tracked configuration keeps both amendment flags false with an empty
+  maintainer list in both environments, and every all-false recovery posture
+  clears both flags and the list.
 - A maintainer authenticates with the browser OAuth session or with the
   headless secret-gist session from `scripts/maintainer_session.py`
   (see [model-identity-owner-api.md](model-identity-owner-api.md#headless-maintainer-sessions)).
