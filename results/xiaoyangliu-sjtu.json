@@ -2208,6 +2208,25 @@
         "ref": "c4624b3ff4537c92f4d26843cd5ce5e1726bde91",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T06:24:39Z",
+      "benchmark_commit": "80cdbf83c92675b22cce9d1ddc9a0ba35dbf5120",
+      "declared_model": "Forge (Will)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29c45-11f1-7fdf-9dcc-c220751c8b1a"
+      },
+      "problem_id": "bender_suzuki",
+      "production_metadata": {},
+      "result_id": "r2_dcf649ae402bcce12e12bacf996f89f0c35f6c6d9006cbbc3752b752dc8e4e9e",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "f3c699dbfd6827f94abb90d932ceefbb584c3b27",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
