@@ -71,7 +71,7 @@ when:
   from slice or host pressure. Counters that cannot be read at the end of a
   failed BAIF job also count as infrastructure;
 - the evaluation started on a disk that was already nearly full: less than
-  100 GB (BAIF) or 20 GB (elsewhere) free above the runner's reserve
+  60 GB (BAIF) or 20 GB (elsewhere) free above the runner's reserve
   (`resource_reason: host_disk_pressure`, see "Evaluation disk limit" below);
 - on a BAIF slot, installing bwrap or one of the sandbox probes failed. These
   run before the submission source is unpacked, so they test the slot;
@@ -103,7 +103,7 @@ once more after it exits.
 
 The stop is the submission's own resource failure
 (`resource_reason: disk_limit_exceeded`) when the evaluation started with at
-least 100 GB (BAIF) or 20 GB (elsewhere) free above the reserve. Each job owns
+least 60 GB (BAIF) or 20 GB (elsewhere) free above the reserve. Each job owns
 its disk, so the space that ran out was then used by the evaluation itself.
 The attempt fails normally, State records `evaluation_disk_limit_exceeded`
 (retryable, so an operator re-run on a larger disk can still record a verdict,

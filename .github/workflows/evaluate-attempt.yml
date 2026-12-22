@@ -268,7 +268,7 @@ jobs:
         run: rm -rf /tmp/fetch-out /tmp/submission-src /tmp/evaluate-out
 
       - name: Free disk space for Mathlib cache
-        # Needs root. BAIF slots have no sudo and a fresh 150-250 GB volume.
+        # Needs root. BAIF slots have no sudo and a fresh volume of 100 GB or more.
         if: steps.runner.outputs.pool != 'baif'
         # Standard runners ship with ~14GB free; Mathlib unpacked is
         # several GB and we hold it twice (repo root + per-workspace).
