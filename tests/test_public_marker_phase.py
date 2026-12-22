@@ -62,6 +62,14 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                 "destruction_outcome": "succeeded" if state == "terminal" else "not_attempted"}
 
     @staticmethod
+    def raw(post):
+        # Exercise the real byte-level client path below the JSON parser.
+        def call(path, body, credential, timeout=5, checkpoint=None):
+            status, value = post(path, body, credential, timeout, checkpoint)
+            return status, value if isinstance(value, bytes) else json.dumps(value).encode()
+        return call
+
+    @staticmethod
     def envelope(journal):
         return {"schema_version": 1, "journal": journal, "provider_boundary": "unknown", "configuration_awaited": False}
 
@@ -131,7 +139,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                                      "network_policy": "disabled", "network_probe": "blocked", "destruction": "confirmed"}
                     return 200, self.envelope(terminal if len(paths) == 4 else prepared)
                 with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
-                     mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                     mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                      mock.patch.object(marker.campaign, "run_case", side_effect=AssertionError("Source forbidden")):
                     marker.run(directory)
                 self.assertEqual(paths, [("/phase-proof", 5), ("/phase-status", 5), ("", 300), ("/phase-status", 5)])
@@ -175,7 +183,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                     statuses = [p for p, _ in used if p == "/phase-status"]
                     return 200, self.envelope(prepared if len(statuses) <= 1 else active if len(statuses) == 2 else terminal)
                 with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
-                     mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                     mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                      mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
                     marker.run(directory)
                 self.assertEqual(used, [("/phase-proof", "credential-1"), ("/phase-status", "credential-1"), ("", "credential-1"),
@@ -211,7 +219,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                             return 200, self.marker_response(expected, {k: profile[k] for k in ("architecture", "kernel_release", "cpu_model")})
                         return 200, self.envelope(prepared)
                     with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
-                         mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                         mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                          self.assertRaises(ValueError):
                         marker.run(directory)
                     self.assertEqual(paths, ["/phase-proof", "/phase-status", ""])
@@ -242,7 +250,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                 def sleep(seconds):
                     clock[0] += seconds
                 with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
-                     mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                     mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                      mock.patch.object(marker.time, "monotonic", side_effect=lambda: clock[0]), \
                      mock.patch.object(marker.time, "sleep", side_effect=sleep), self.assertRaises(ValueError):
                     marker.run(directory)
@@ -269,12 +277,97 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                             return 200, response
                         return 200, self.envelope(self.journal(scope, expected))
                     with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
-                         mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                         mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                          mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
                         marker.run(directory)
                     report = marker.campaign.load(marker.report_path())
                     self.assertNotIn("observed_runtime", report)
                     self.assertFalse(report["profile_matched"])
+
+    def run_pre_marker(self, respond, token=None):
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.fixture(temp)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                directory = self.prepared(root)
+                observation = self.observation(directory)
+                scope = marker.campaign.load(marker.report_path())["scope"]
+                expected = marker.binding(scope, VERSION, observation)
+                paths = []
+                def post(path, body, credential, timeout=5, checkpoint=None):
+                    paths.append(path)
+                    return respond(path, len(paths), self.envelope(self.journal(scope, expected)))
+                with mock.patch.object(marker, "marker_body", return_value=observation), \
+                     mock.patch.object(marker, "token", side_effect=token or (lambda timeout=30: SECRET)), \
+                     mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
+                     self.assertRaises(ValueError):
+                    marker.run(directory)
+                text = marker.report_path().read_text()
+                self.assertNotIn(SECRET, text)
+                self.assertNotIn("", paths)
+                report = marker.campaign.load(marker.report_path())
+                self.assertEqual(report["marker_verdict"], "not_attempted")
+                self.assertFalse(report["marker_post_attempted"])
+                return report["pre_marker_failure"], text, paths
+
+    def test_pre_marker_worker_exception_page_is_classified_without_its_text(self):
+        page = b"<html>Error 1101 Worker threw exception " + SECRET.encode() + b"</html>"
+        failure, text, paths = self.run_pre_marker(lambda path, n, journal: (500, page) if path == "/phase-proof" else (200, journal))
+        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 500,
+                                   "worker_body": "non_json", "body_bytes": len(page)})
+        self.assertNotIn("1101", text)
+        self.assertEqual(paths, ["/phase-proof"])
+
+    def test_pre_marker_worker_error_keeps_only_closed_codes(self):
+        failure, _, _ = self.run_pre_marker(lambda path, n, journal:
+            (500, {"error": "marker_failed", "reason": "evidence_incomplete"}) if path == "/phase-proof" else (200, journal))
+        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 500,
+                                   "worker_body": "worker_error", "worker_error": "marker_failed", "worker_reason": "evidence_incomplete"})
+        failure, text, _ = self.run_pre_marker(lambda path, n, journal:
+            (404, {"error": SECRET, "detail": SECRET}) if path == "/phase-status" else (200, journal))
+        self.assertEqual(failure["stage"], "status")
+        self.assertEqual(failure["worker_body"], "json_other")
+        failure, _, _ = self.run_pre_marker(lambda path, n, journal:
+            (401, {"error": "unauthorized", "reason": "Bad Reason With Spaces"}) if path == "/phase-proof" else (200, journal))
+        self.assertEqual(failure, {"stage": "proof", "category": "http_status", "http_status": 401,
+                                   "worker_body": "worker_error", "worker_error": "unauthorized"})
+
+    def test_pre_marker_journal_failures_name_only_fixed_fields(self):
+        def mismatch(path, n, journal):
+            if path == "/phase-status":
+                journal = copy.deepcopy(journal)
+                journal["journal"]["state"] = "fenced"
+            return 200, journal
+        failure, _, paths = self.run_pre_marker(mismatch)
+        self.assertEqual(paths, ["/phase-proof", "/phase-status"])
+        self.assertEqual(failure, {"stage": "status", "category": "journal_mismatch", "differing_fields": ["state"]})
+        def not_prepared(path, n, journal):
+            journal = copy.deepcopy(journal)
+            journal["journal"]["state"] = "fenced"
+            return 200, journal
+        failure, _, paths = self.run_pre_marker(not_prepared)
+        self.assertEqual(paths, ["/phase-proof"])
+        self.assertEqual(failure, {"stage": "proof", "category": "journal_not_prepared", "journal_state": "fenced"})
+        def extra(path, n, journal):
+            journal = copy.deepcopy(journal)
+            journal["journal"][SECRET] = SECRET
+            return 200, journal
+        failure, _, _ = self.run_pre_marker(extra)
+        self.assertEqual(failure["stage"], "proof")
+        self.assertEqual(failure["category"], "journal_invalid")
+        self.assertEqual(failure["unexpected_journal_fields"], 1)
+        failure, _, _ = self.run_pre_marker(lambda path, n, journal: (200, b"not json"))
+        self.assertEqual(failure, {"stage": "proof", "category": "malformed_json", "http_status": 200, "body_bytes": 8})
+
+    def test_pre_marker_transport_and_mint_failures_are_classified(self):
+        def transport(path, n, journal):
+            raise marker.campaign.TransportError(SECRET)
+        failure, _, _ = self.run_pre_marker(transport)
+        self.assertEqual(failure, {"stage": "proof", "category": "transport"})
+        def mint(timeout=30):
+            raise marker.campaign.TransportError(SECRET)
+        failure, _, paths = self.run_pre_marker(lambda path, n, journal: (200, journal), token=mint)
+        self.assertEqual(failure, {"stage": "oidc_mint", "category": "transport"})
+        self.assertEqual(paths, [])
 
     def test_failed_proof_never_sends_marker_and_pending_timeout_is_not_capacity_or_retry(self):
         for fail_proof in (False, True):
@@ -299,7 +392,7 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                              {"operation": "sandbox_handle", "state": "succeeded", "elapsed_ms": 0},
                              {"operation": "write_ciphertext", "state": "started"}] if state == "active" else []))
                     with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
-                         mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                         mock.patch.object(marker, "post_raw", side_effect=self.raw(post)), mock.patch.object(marker.campaign, "endpoint_health"), \
                          mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
                         marker.run(directory)
                     self.assertEqual(paths.count(""), 0 if fail_proof else 1)

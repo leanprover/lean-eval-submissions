@@ -31,6 +31,14 @@ OPERATIONS = ("sandbox_handle", "write_ciphertext", "write_identity", "write_exp
 CODES = {"CONTAINER_UNAVAILABLE", "OPERATION_INTERRUPTED", "RPC_TRANSPORT_ERROR", "INTERNAL_ERROR", "PROCESS_READY_TIMEOUT", "SERVICE_NOT_RESPONDING", "unclassified"}
 STATES = {"prepared", "active", "terminal", "fenced", "expired"}
 OUTCOMES = {"not_attempted", "pending", "succeeded", "failed"}
+# Source-free classification of a stop before the journal claim. Fixed enums only.
+PRE_MARKER_STAGES = ("health", "marker_preparation", "oidc_mint", "proof", "status")
+PRE_MARKER_CATEGORIES = {"transport", "http_status", "malformed_json", "journal_invalid", "journal_not_prepared",
+                         "journal_mismatch", "refused"}
+WORKER_ERRORS = {"unauthorized", "marker_failed", "not_found", "invalid_request", "staging_acceptance_disabled",
+                 "replay_disabled", "historical_public_replay_disabled"}
+JOURNAL_FIELDS = ("schema_version", "binding", "start_before", "retain_until", "state", "claimed", "events",
+                  "operation_outcome", "destruction_outcome")
 
 
 def require(condition):
@@ -196,13 +204,64 @@ def token(timeout=30):
     return value
 
 
-def post(path, body, credential, timeout=5, checkpoint=None):
+def post_raw(path, body, credential, timeout=5, checkpoint=None):
     require(path in {"", "/phase-proof", "/phase-status", "/phase-fence"})
     response = campaign.diagnostic_request("POST", f"https://{SERVICE}.lean-eval.workers.dev/api/v1/staging-acceptance" + path,
         {"Authorization": "Bearer " + credential, "Content-Type": "application/json"},
         canonical(body).encode(), timeout, checkpoint, "endpoint_request")
     require(len(response.body) <= 16384)
-    return response.status, json.loads(response.body)
+    return response.status, response.body
+
+
+def post(path, body, credential, timeout=5, checkpoint=None):
+    status, raw = post_raw(path, body, credential, timeout, checkpoint)
+    return status, json.loads(raw)
+
+
+def worker_refusal(raw):
+    # Keep only a closed Worker error code and a lowercase reason code; never text.
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return {"worker_body": "non_json", "body_bytes": len(raw)}
+    if not isinstance(value, dict) or not set(value) <= {"error", "reason"} or value.get("error") not in WORKER_ERRORS:
+        return {"worker_body": "json_other", "body_bytes": len(raw)}
+    result = {"worker_body": "worker_error", "worker_error": value["error"]}
+    reason = value.get("reason")
+    if isinstance(reason, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", reason) is not None:
+        result["worker_reason"] = reason
+    return result
+
+
+def stop_before_marker(stage, category, **fields):
+    require(stage in PRE_MARKER_STAGES and category in PRE_MARKER_CATEGORIES)
+    failure = {"stage": stage, "category": category, **fields}
+    status = failure.get("http_status")
+    require(status is None or type(status) is int and 100 <= status <= 599)
+    update_report(pre_marker_failure=failure)
+    raise ValueError("finite marker refused")
+
+
+def phase_request(stage, path, request, credential):
+    try:
+        status, raw = post_raw(path, request, credential)
+    except (campaign.TransportError, http.client.HTTPException):
+        stop_before_marker(stage, "transport")
+    if status != 200:
+        stop_before_marker(stage, "http_status", http_status=status, **worker_refusal(raw))
+    try:
+        return json.loads(raw)
+    except ValueError:
+        stop_before_marker(stage, "malformed_json", http_status=status, body_bytes=len(raw))
+
+
+def checked_journal(stage, value, expected):
+    try:
+        return safe_journal(value, expected)
+    except (ValueError, KeyError, TypeError):
+        fields = sorted(value.get("journal", {})) if isinstance(value, dict) and isinstance(value.get("journal"), dict) else []
+        stop_before_marker(stage, "journal_invalid", journal_fields=[key for key in fields if key in JOURNAL_FIELDS],
+                           unexpected_journal_fields=sum(1 for key in fields if key not in JOURNAL_FIELDS))
 
 
 def observed_runtime(value):
@@ -245,22 +304,36 @@ def run(directory):
     execution_environment()
     receipt, config = campaign.load(directory / "receipt.json"), campaign.load(directory / "config.json")
     require(receipt.get("created") is True and all(receipt.get(key) for key in ("worker_version", "namespaces", "health", "application_id")))
-    campaign.endpoint_health(f"https://{SERVICE}.lean-eval.workers.dev", receipt)
+    try:
+        campaign.endpoint_health(f"https://{SERVICE}.lean-eval.workers.dev", receipt)
+    except (campaign.TransportError, campaign.TransientRpcError, http.client.HTTPException):
+        stop_before_marker("health", "transport")
+    except (ValueError, KeyError, TypeError):
+        stop_before_marker("health", "refused")
     scope = json.loads(config["vars"]["MARKER_PHASE_SCOPE"])
     require(int(time.time() * 1000) < scope["start_before"])
-    observation = marker_body(directory)
+    try:
+        observation = marker_body(directory)
+    except (OSError, ValueError, subprocess.SubprocessError, campaign.CommandFailure):
+        stop_before_marker("marker_preparation", "refused")
     expected = binding(scope, receipt["worker_version"], observation)
     write(directory / "binding.json", expected)
     update_report(binding=expected)
-    credential = token()
+    try:
+        credential = token()
+    except (campaign.TransportError, http.client.HTTPException):
+        stop_before_marker("oidc_mint", "transport")
+    except (ValueError, KeyError, TypeError):
+        stop_before_marker("oidc_mint", "refused")
     request = {"request_commitment": expected["request_commitment"], "schema_version": 1}
     try:
-        status, value = post("/phase-proof", request, credential)
-        require(status == 200)
-        proof = safe_journal(value, expected)
-        require(proof["state"] == "prepared" and not proof["claimed"] and not proof["events"])
-        status, value = post("/phase-status", request, credential)
-        require(status == 200 and safe_journal(value, expected) == proof)
+        proof = checked_journal("proof", phase_request("proof", "/phase-proof", request, credential), expected)
+        if not (proof["state"] == "prepared" and not proof["claimed"] and not proof["events"]):
+            stop_before_marker("proof", "journal_not_prepared", journal_state=proof["state"])
+        status_journal = checked_journal("status", phase_request("status", "/phase-status", request, credential), expected)
+        if status_journal != proof:
+            stop_before_marker("status", "journal_mismatch",
+                               differing_fields=[key for key in JOURNAL_FIELDS if status_journal.get(key) != proof.get(key)])
         update_report(phase_capture_proven=True, journal=proof)
         receipt.update(safe_to_delete=False, phase="runtime-observation", outcome="incomplete")
         write(directory / "receipt.json", receipt)
