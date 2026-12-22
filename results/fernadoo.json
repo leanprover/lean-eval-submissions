@@ -1772,6 +1772,28 @@
         "ref": "8565b6811f676230976e9373fe4f2a68d3b1f3d3",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T13:35:10Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29ddc-53c1-7877-9256-797b0d11ffd2"
+      },
+      "problem_id": "weak_goldbach",
+      "production_metadata": {
+        "harness": "Infinigence AI, Codex adaptation and local verification. Public proof by Elliot Glazer and contributors with Codex, building on Charlie Reams, OpenAI and Mark Vladimir Prizmic. Source https://github.com/elliotglazer/ternary-goldbach/tree/bfc85f92f9b4bb369dd488316342444b3da4a666. Repackaged modules for LeanEval 4.36 and adapted the statement and argument order. See NOTICE and THIRD_PARTY for further credits.",
+        "web_access": true
+      },
+      "result_id": "r2_3d3877f772496b04de8308737eecea4f9ca27efaaa62a053fc0fffadc472f1cf",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "236c5fb046a6bea78d2ce835f997c6daf17f7a4a",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
