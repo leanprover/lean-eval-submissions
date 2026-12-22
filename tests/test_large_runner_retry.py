@@ -302,10 +302,11 @@ class RetryTests(unittest.TestCase):
             result = decide('alice', entries, job('failure', 'failure'), report)
             self.assertEqual((result['retry'], result['allowlist_required'],
                               result['infrastructure_failure']), (False, False, True))
-        # The minimum budget is the caller's (BAIF asks for 100 GB).
-        _, report, _ = self.run_with_disk(100 * GB, 1 * GB, min_budget=100 * GB)
+        # The minimum budget is the caller's (BAIF asks for 60 GB, so with the
+        # 8 GB reserve an evaluation needs 68 GB available at the start).
+        _, report, _ = self.run_with_disk(68 * GB - 1, 1 * GB, min_budget=60 * GB)
         self.assertEqual(report['resource_reason'], 'host_disk_pressure')
-        _, report, _ = self.run_with_disk(108 * GB, 1 * GB, min_budget=100 * GB)
+        _, report, _ = self.run_with_disk(68 * GB, 1 * GB, min_budget=60 * GB)
         self.assertEqual(report['resource_reason'], 'disk_limit_exceeded')
 
     def test_disk_watch_leaves_ordinary_evaluations_alone(self) -> None:
