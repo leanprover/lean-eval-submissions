@@ -204,6 +204,15 @@ def post(path, body, credential, timeout=5, checkpoint=None):
     return response.status, json.loads(response.body)
 
 
+def observed_runtime(value):
+    result = {}
+    for key, limit in (("architecture", 128), ("kernel_release", 256), ("cpu_model", 256)):
+        item = value[key]
+        require(isinstance(item, str) and 0 < len(item) <= limit and item.isprintable())
+        result[key] = item
+    return result
+
+
 def execution_environment():
     require(not any(os.environ.get(key) for key in ("CLOUDFLARE_API_TOKEN", "STATE_WRITE_KEY",
         "LEGACY_ARCHIVE_IDENTITY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")))
@@ -270,9 +279,14 @@ def run(directory):
             profile = campaign.load(directory / "profile.json")
             if status == 200:
                 require(isinstance(value, dict) and set(value) == {"schema_version", "marker_instance_id", "architecture", "kernel_release", "cpu_model", "network_policy", "network_probe", "destruction"})
-                matched = (value["schema_version"] == 1 and value["marker_instance_id"] == expected["marker_instance_id"]
+                bound = (value["schema_version"] == 1 and value["marker_instance_id"] == expected["marker_instance_id"]
                     and value["network_policy"] == "disabled" and value["network_probe"] == "blocked"
-                    and value["destruction"] == "confirmed" and all(value[k] == profile[k] for k in ("architecture", "kernel_release", "cpu_model")))
+                    and value["destruction"] == "confirmed")
+                if bound:
+                    # Keep the identity-bound host values, so drift is visible
+                    # rather than collapsed into a bare mismatch flag.
+                    update_report(observed_runtime=observed_runtime(value))
+                matched = bound and all(value[k] == profile[k] for k in ("architecture", "kernel_release", "cpu_model"))
         except (campaign.TransportError, ValueError, KeyError, TypeError):
             pass
         deadline = time.monotonic() + 90
@@ -284,6 +298,12 @@ def run(directory):
             if remaining <= 0:
                 break
             try:
+                # The pre-marker credential may expire during a long POST.
+                # Inert status reads mint a fresh one within the same deadline.
+                credential = token()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 status, value = post("/phase-status", request, credential, min(5, remaining))
                 require(status == 200)
                 journal = safe_journal(value, expected)
