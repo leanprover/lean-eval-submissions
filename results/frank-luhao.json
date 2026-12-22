@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-22T07:30:05Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29c69-3fa9-7d83-a419-26098842b61f"
+      },
+      "problem_id": "mandelbar_not_path_connected",
+      "production_metadata": {},
+      "result_id": "r2_8c507abe5ea1259ff79284734e516b5745da6258de40f89e45fa080fcfe94fc3",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "37459fd61247ab7b374d82db58cebb36ee5bee85",
+        "repo": "Fernadoo/lean-eval-private"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "frank-luhao"
+}
