@@ -1,22 +1,32 @@
 # Result amendment owner and maintainer APIs
 
 The submission Worker contains independently gated authenticated owner and
-maintainer APIs for the append-only result amendment contract at production
-State commit `5aa983fbc33be91a39d1ab38cfbdf5315fb14b00` and the independently
-reviewed staging State contract
-`0999e6bcaee386b1fa9aa55da096b5f7a9161615`.
+maintainer APIs for the append-only result amendment contract. Production is
+pinned to State contract commit `e2dd6314f04df175966ff105709b855053949d97` and
+staging to `f410468baefe0eb1e91ec131ded313f0ffad45f0`; see
+[Protected State binding](#protected-state-binding).
+
+The tracked configuration in `server/wrangler.jsonc` is:
 
 | Environment | Owner API | Maintainer API and identities | State contract |
 | --- | --- | --- | --- |
-| Staging | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=false`; `RESULT_AMENDMENT_MAINTAINERS=[]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=0999e6bcaee386b1fa9aa55da096b5f7a9161615` |
-| Production | `RESULT_AMENDMENT_OWNER_API_ENABLED=true` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=true`; `RESULT_AMENDMENT_MAINTAINERS=[{"github_id":477956,"login":"kim-em"}]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=5aa983fbc33be91a39d1ab38cfbdf5315fb14b00` |
+| Staging | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=false`; `RESULT_AMENDMENT_MAINTAINERS=[]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=f410468baefe0eb1e91ec131ded313f0ffad45f0` |
+| Production | `RESULT_AMENDMENT_OWNER_API_ENABLED=false` | `RESULT_AMENDMENT_MAINTAINER_API_ENABLED=true`; `RESULT_AMENDMENT_MAINTAINERS=[{"github_id":477956,"login":"kim-em"}]` | `RESULT_OWNER_STATE_CONTRACT_COMMIT=e2dd6314f04df175966ff105709b855053949d97` |
 
-The gate is independent of submission intake and the legacy claim/backfill
+Production health reports the deployed state as
+`result_amendment_owner_api_enabled` and
+`result_amendment_maintainer_api_enabled`. With only the maintainer gate on,
+owners cannot request retractions or problem repairs. The maintainer can still
+override and finalize a retraction (for example after an owner asks for one
+outside the API), and decide any request that is already pending.
+
+Each gate is independent of submission intake and the legacy claim/backfill
 gate. A disabled route returns 404 before authentication, provider access, or a
-State read. An enabled route still requires the exact State contract pin. The
-tracked launch candidate enables the reviewed production owner and maintainer
-gates without enabling production intake. It is not a runtime `GO` claim and
-must not be deployed before the launch packet permits it.
+State read. An enabled route still requires the exact State contract pin.
+`scripts/worker_lifecycle_configuration.py` treats the maintainer gate as its
+own `result-amendment-maintainer` launch family. The owner-facing `result`
+family (legacy owner, amendment owner, release opt-in) can only be on while the
+maintainer family is on, so every owner request has a reviewer.
 
 ## Owner retraction request
 
@@ -66,17 +76,17 @@ evidence, source locators, release state, and State commit are not returned.
 
 Approval, rejection, maintainer override, and terminal retraction use a
 separate, fail-closed maintainer identity boundary and independent feature gate.
-This launch candidate enables that gate only in production for the exact
-closed maintainer list; the compatible rollback baseline and staging remain
+The tracked configuration enables that gate only in production for the exact
+closed maintainer list; staging and every all-false recovery posture remain
 dark. The existing lifecycle callback bearer token still identifies only an automation
 client and never grants human maintainer authority; equivalent paths under
 `/internal/` do not exist.
 
 `RESULT_AMENDMENT_MAINTAINERS` is a bounded closed JSON array of exact GitHub
 numeric ID/lowercase-login pairs. Both values must match the authenticated
-session, and IDs and logins must each be unique. The tracked launch candidate
+session, and IDs and logins must each be unique. The tracked configuration
 contains exactly `kim-em` / GitHub user `477956` in production while staging
-and the compatible rollback baseline use the empty array. Rollback validates
+and the all-false recovery posture use the empty array. Rollback validates
 the exact configuration but deliberately records only the supported/enabled booleans:
 the allowlist is never copied into health, rollback plans, prestate evidence,
 or workflow summaries.
@@ -173,9 +183,8 @@ and rejected repairs do not reserve their proposed tuple. The protected State
 validator derives the permanent reservation set from immutable authority and
 applied-repair events; staging's two existing authorities were migrated to
 exact reservations, while production's empty authority set required none.
-The tracked launch candidate enables the production gates while staging and
-the compatible rollback baseline remain dark. Production deployment still
-requires the readiness packet and pre-deployment checks.
+Owner repair requests need the owner gate, which is tracked off in both
+environments.
 
 ## Maintainer retraction decisions
 
@@ -201,23 +210,33 @@ State event as required review evidence but is not returned by the API.
 
 ## Protected State binding
 
-The production binding is protected State `main`
-`5aa983fbc33be91a39d1ab38cfbdf5315fb14b00`; staging is independently bound to
-its reviewed contract commit `0999e6bcaee386b1fa9aa55da096b5f7a9161615`.
-Both contracts contain release-status schema version 2 and permanent
-effective-result reservations, but their repository-specific migration
-evidence and current graphs make their root subtree IDs intentionally
-different. Runtime, tracked configuration, rollback checks, and test fixtures
-bind the exact commit for each repository. Any future State advance must
-refresh the corresponding proof and requalify before an owner write.
+`RESULT_OWNER_STATE_CONTRACT_COMMIT` must equal the pin compiled into the
+Worker (`server/src/result-owner.ts`): production
+`e2dd6314f04df175966ff105709b855053949d97`, staging
+`f410468baefe0eb1e91ec131ded313f0ffad45f0`. For production, the root-entry
+proof accepts either the legacy contract at that commit or the archive-capable
+contract at `351b1c409290516bfa379fc857908908e1d08932`
+(`server/src/github-state.ts`), so protected State `main` may descend from the
+pin while carrying the newer reviewed contract subtrees. Runtime, tracked
+configuration, rollback checks, and test fixtures bind the exact commit for
+each repository. Any future State contract change must refresh the
+corresponding proof and requalify before an owner or maintainer write.
 
 ## Operational invariants
 
 - Production replay and publication remain independently disabled; production
   intake is configured separately.
-- The tracked launch candidate sets both production amendment flags true with
-  exactly `kim-em` / GitHub user `477956`. Staging stays false with an empty
-  list, and the compatible rollback target remains all-false.
+- The tracked configuration sets the production maintainer flag true with
+  exactly `kim-em` / GitHub user `477956` and leaves the production owner flag
+  false. Staging stays false with an empty list, and every all-false recovery
+  posture clears both flags and the list.
+- A maintainer authenticates with the browser OAuth session or with the
+  headless secret-gist session from `scripts/maintainer_session.py`
+  (see [model-identity-owner-api.md](model-identity-owner-api.md#headless-maintainer-sessions)).
+  Both yield a user session whose `(github_id, login)` pair is checked against
+  `RESULT_AMENDMENT_MAINTAINERS`. The headless session is only issued to an
+  identity in `MODEL_IDENTITY_MAINTAINERS` while the model-identity maintainer
+  API and `AGENT_SESSION_API_ENABLED` are effective.
 - The Worker proves protected State main descends from the repository's
   reviewed commit and checks its current non-recursive root tree contains
   exactly one correctly typed and hash-bound `README.md`, `docs`, `schema`, and
@@ -240,8 +259,7 @@ refresh the corresponding proof and requalify before an owner write.
   historical event reads, the candidate reservation and its immutable
   provenance event on a same-result revisit, tree/commit creation, duplicate
   ref-update recovery, and reachability proof. Other owner and maintainer mutations omit
-  the comparator, reservation read, or both. Before enablement, the deployed
-  Workers plan must provide a per-request external-subrequest allowance of at
-  least 369; a 50-subrequest free plan is insufficient. Do not deploy the
-  separate production enablement if this prerequisite is not proved.
+  the comparator, reservation read, or both. The tracked production Worker
+  sets `limits.subrequests` to 400, which covers this bound; do not enable
+  either gate on a Worker with a lower allowance.
 - No AWS role, private source fetch, replay executor, or deployment is involved.

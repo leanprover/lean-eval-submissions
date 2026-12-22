@@ -407,11 +407,15 @@ jobs:
           result_enabled=$(python ../scripts/worker_lifecycle_configuration.py \
             --config wrangler.jsonc \
             --environment production --family result)
+          amendment_maintainer_enabled=$(python ../scripts/worker_lifecycle_configuration.py \
+            --config wrangler.jsonc \
+            --environment production --family result-amendment-maintainer)
           model_identity_enabled=$(python ../scripts/worker_lifecycle_configuration.py \
             --config wrangler.jsonc \
             --environment production --family model-identity)
           {
             echo "result_enabled=$result_enabled"
+            echo "amendment_maintainer_enabled=$amendment_maintainer_enabled"
             echo "model_identity_enabled=$model_identity_enabled"
           } >> "$GITHUB_OUTPUT"
       - name: Verify reviewed production replay image manifest
@@ -442,6 +446,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           EXPECTED_COMMIT: ${{ github.sha }}
           EXPECTED_RESULT_LIFECYCLE_ENABLED: ${{ steps.production-lifecycle.outputs.result_enabled }}
+          EXPECTED_AMENDMENT_MAINTAINER_ENABLED: ${{ steps.production-lifecycle.outputs.amendment_maintainer_enabled }}
           EXPECTED_MODEL_IDENTITY_ENABLED: ${{ steps.production-lifecycle.outputs.model_identity_enabled }}
         run: |
           set -euo pipefail
@@ -475,16 +480,20 @@ jobs:
           assert body["intake_enablement_mode"] == "disabled"
           assert body["intake_lease_expires_at"] is None
           result_enabled = os.environ["EXPECTED_RESULT_LIFECYCLE_ENABLED"]
+          amendment_maintainer_enabled = os.environ["EXPECTED_AMENDMENT_MAINTAINER_ENABLED"]
           model_identity_enabled = os.environ["EXPECTED_MODEL_IDENTITY_ENABLED"]
           assert result_enabled in ("false", "true")
+          assert amendment_maintainer_enabled in ("false", "true")
           assert model_identity_enabled in ("false", "true")
           for field in (
               "legacy_result_owner_api_enabled",
               "result_amendment_owner_api_enabled",
-              "result_amendment_maintainer_api_enabled",
               "release_opt_in_api_enabled",
           ):
               assert body[field] is (result_enabled == "true"), field
+          assert body["result_amendment_maintainer_api_enabled"] is (
+              amendment_maintainer_enabled == "true"
+          )
           for field in (
               "model_identity_owner_api_enabled",
               "model_identity_maintainer_api_enabled",
@@ -733,6 +742,7 @@ jobs:
           EXPECTED_COMMIT: ${{ github.sha }}
           INTAKE_LEASE_EXPIRES_AT: ${{ steps.intake-lease.outputs.expires_at }}
           EXPECTED_RESULT_LIFECYCLE_ENABLED: ${{ steps.production-lifecycle.outputs.result_enabled }}
+          EXPECTED_AMENDMENT_MAINTAINER_ENABLED: ${{ steps.production-lifecycle.outputs.amendment_maintainer_enabled }}
           EXPECTED_MODEL_IDENTITY_ENABLED: ${{ steps.production-lifecycle.outputs.model_identity_enabled }}
           QUALIFIED_STATE_COMMIT: ${{ steps.production-state.outputs.commit }}
           QUALIFIED_STATE_CONTRACT: ${{ steps.production-state.outputs.contract }}
@@ -770,16 +780,20 @@ jobs:
           assert body["intake_enablement_mode"] == "leased"
           assert body["intake_lease_expires_at"] == int(os.environ["INTAKE_LEASE_EXPIRES_AT"])
           result_enabled = os.environ["EXPECTED_RESULT_LIFECYCLE_ENABLED"]
+          amendment_maintainer_enabled = os.environ["EXPECTED_AMENDMENT_MAINTAINER_ENABLED"]
           model_identity_enabled = os.environ["EXPECTED_MODEL_IDENTITY_ENABLED"]
           assert result_enabled in ("false", "true")
+          assert amendment_maintainer_enabled in ("false", "true")
           assert model_identity_enabled in ("false", "true")
           for field in (
               "legacy_result_owner_api_enabled",
               "result_amendment_owner_api_enabled",
-              "result_amendment_maintainer_api_enabled",
               "release_opt_in_api_enabled",
           ):
               assert body[field] is (result_enabled == "true"), field
+          assert body["result_amendment_maintainer_api_enabled"] is (
+              amendment_maintainer_enabled == "true"
+          )
           for field in (
               "model_identity_owner_api_enabled",
               "model_identity_maintainer_api_enabled",
@@ -825,6 +839,7 @@ jobs:
         env:
           EXPECTED_COMMIT: ${{ github.sha }}
           EXPECTED_RESULT_LIFECYCLE_ENABLED: ${{ steps.production-lifecycle.outputs.result_enabled }}
+          EXPECTED_AMENDMENT_MAINTAINER_ENABLED: ${{ steps.production-lifecycle.outputs.amendment_maintainer_enabled }}
           EXPECTED_MODEL_IDENTITY_ENABLED: ${{ steps.production-lifecycle.outputs.model_identity_enabled }}
           READINESS_TOKEN: ${{ secrets.READINESS_TOKEN }}
         run: |
@@ -841,16 +856,20 @@ jobs:
           assert body["intake_enablement_mode"] == "disabled"
           assert body["intake_lease_expires_at"] is None
           result_enabled = os.environ["EXPECTED_RESULT_LIFECYCLE_ENABLED"]
+          amendment_maintainer_enabled = os.environ["EXPECTED_AMENDMENT_MAINTAINER_ENABLED"]
           model_identity_enabled = os.environ["EXPECTED_MODEL_IDENTITY_ENABLED"]
           assert result_enabled in ("false", "true")
+          assert amendment_maintainer_enabled in ("false", "true")
           assert model_identity_enabled in ("false", "true")
           for field in (
               "legacy_result_owner_api_enabled",
               "result_amendment_owner_api_enabled",
-              "result_amendment_maintainer_api_enabled",
               "release_opt_in_api_enabled",
           ):
               assert body[field] is (result_enabled == "true"), field
+          assert body["result_amendment_maintainer_api_enabled"] is (
+              amendment_maintainer_enabled == "true"
+          )
           for field in (
               "model_identity_owner_api_enabled",
               "model_identity_maintainer_api_enabled",

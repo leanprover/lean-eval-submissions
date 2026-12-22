@@ -51,30 +51,49 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
         self.assertEqual(read_lifecycle_state(tracked, "staging"), "false")
         self.assertEqual(
             read_lifecycle_states(tracked, "production"),
-            {"result": "false", "model-identity": "true"},
+            {
+                "result": "false",
+                "result-amendment-maintainer": "true",
+                "model-identity": "true",
+            },
         )
         self.assertEqual(read_lifecycle_state(tracked, "production"), "mixed")
         self.assertEqual(
             read_lifecycle_state(tracked, "production", "model-identity"), "true"
+        )
+        self.assertEqual(
+            read_lifecycle_state(
+                tracked, "production", "result-amendment-maintainer"
+            ),
+            "true",
         )
         self.assertEqual(read_lifecycle_state(tracked, "production", "result"), "false")
 
     def test_reads_each_family_independently(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            for enabled_family in FAMILIES:
-                with self.subTest(family=enabled_family):
+            enabled_sets: tuple[frozenset[str], ...] = (
+                frozenset({"result-amendment-maintainer"}),
+                frozenset({"model-identity"}),
+                frozenset({"result", "result-amendment-maintainer"}),
+            )
+            for enabled_families in enabled_sets:
+                with self.subTest(families=sorted(enabled_families)):
                     candidate = configuration("false")
                     variables = candidate["env"]["production"]["vars"]
-                    flags, maintainers = FAMILIES[enabled_family]
-                    for name in flags:
-                        variables[name] = "true"
-                    variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
+                    for enabled_family in enabled_families:
+                        flags, maintainers = FAMILIES[enabled_family]
+                        for name in flags:
+                            variables[name] = "true"
+                        if maintainers is not None:
+                            variables[maintainers] = (
+                                '[{"github_id":477956,"login":"kim-em"}]'
+                            )
                     path = self.write(root, candidate)
                     self.assertEqual(
                         read_lifecycle_states(path, "production"),
                         {
-                            family: "true" if family == enabled_family else "false"
+                            family: "true" if family in enabled_families else "false"
                             for family in FAMILIES
                         },
                     )
@@ -88,6 +107,8 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             for family, (flags, maintainers) in FAMILIES.items():
+                if maintainers is None:
+                    continue
                 with self.subTest(family=family):
                     candidate = configuration("false")
                     variables = candidate["env"]["production"]["vars"]
@@ -98,7 +119,11 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
                     ):
                         read_lifecycle_state(self.write(root, candidate), "production")
                     variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
-                    other = next(m for f, (_, m) in FAMILIES.items() if f != family)
+                    other = next(
+                        m
+                        for f, (_, m) in FAMILIES.items()
+                        if f != family and m is not None
+                    )
                     variables[other] = '[{"github_id":477956,"login":"kim-em"}]'
                     with self.assertRaisesRegex(
                         LifecycleConfigurationError, "exactly 0 maintainer"
@@ -109,15 +134,32 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             for family, (flags, maintainers) in FAMILIES.items():
+                if len(flags) < 2:
+                    continue
                 with self.subTest(family=family):
                     candidate = configuration("false")
                     variables = candidate["env"]["production"]["vars"]
                     variables[flags[0]] = "true"
-                    variables[maintainers] = '[{"github_id":477956,"login":"kim-em"}]'
+                    if maintainers is not None:
+                        variables[maintainers] = (
+                            '[{"github_id":477956,"login":"kim-em"}]'
+                        )
                     with self.assertRaisesRegex(
                         LifecycleConfigurationError, "all be the same"
                     ):
                         read_lifecycle_state(self.write(root, candidate), "production")
+
+    def test_result_family_requires_the_amendment_maintainer_family(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            candidate = configuration("false")
+            variables = candidate["env"]["production"]["vars"]
+            for name in FAMILIES["result"][0]:
+                variables[name] = "true"
+            with self.assertRaisesRegex(
+                LifecycleConfigurationError, "requires the result-amendment maintainer"
+            ):
+                read_lifecycle_state(self.write(root, candidate), "production")
 
     def test_rejects_partial_launch_or_consolidation_enablement(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

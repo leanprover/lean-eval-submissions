@@ -59,7 +59,7 @@ class CloudflareHealthMonitorTests(unittest.TestCase):
                 "release_opt_in_api_enabled": False,
                 "release_opt_out_api_enabled": False,
                 "replay_enabled": False,
-                "result_amendment_maintainer_api_enabled": False,
+                "result_amendment_maintainer_api_enabled": True,
                 "result_amendment_owner_api_enabled": False,
                 "staging_acceptance_enabled": False,
             },
