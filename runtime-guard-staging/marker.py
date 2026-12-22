@@ -6,6 +6,7 @@ import argparse
 import base64
 import contextlib
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -186,9 +187,9 @@ def safe_journal(value, expected):
     return projected
 
 
-def token():
+def token(timeout=30):
     response = campaign.diagnostic_request("GET", os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=lean-eval-replay-staging",
-        {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}, None, 30, None, "oidc_mint")
+        {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}, None, timeout, None, "oidc_mint")
     require(response.status == 200)
     value = json.loads(response.body)["value"]
     require(isinstance(value, str) and 0 < len(value) <= 8192)
@@ -279,7 +280,7 @@ def run(directory):
             profile = campaign.load(directory / "profile.json")
             if status == 200:
                 require(isinstance(value, dict) and set(value) == {"schema_version", "marker_instance_id", "architecture", "kernel_release", "cpu_model", "network_policy", "network_probe", "destruction"})
-                bound = (value["schema_version"] == 1 and value["marker_instance_id"] == expected["marker_instance_id"]
+                bound = (type(value["schema_version"]) is int and value["schema_version"] == 1 and value["marker_instance_id"] == expected["marker_instance_id"]
                     and value["network_policy"] == "disabled" and value["network_probe"] == "blocked"
                     and value["destruction"] == "confirmed")
                 if bound:
@@ -287,7 +288,7 @@ def run(directory):
                     # rather than collapsed into a bare mismatch flag.
                     update_report(observed_runtime=observed_runtime(value))
                 matched = bound and all(value[k] == profile[k] for k in ("architecture", "kernel_release", "cpu_model"))
-        except (campaign.TransportError, ValueError, KeyError, TypeError):
+        except (campaign.TransportError, http.client.HTTPException, ValueError, KeyError, TypeError):
             pass
         deadline = time.monotonic() + 90
         journal = proof
@@ -300,7 +301,9 @@ def run(directory):
             try:
                 # The pre-marker credential may expire during a long POST.
                 # Inert status reads mint a fresh one within the same deadline.
-                credential = token()
+                if remaining < 1:
+                    break
+                credential = token(min(30, remaining))
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
@@ -308,7 +311,7 @@ def run(directory):
                 require(status == 200)
                 journal = safe_journal(value, expected)
                 update_report(journal=journal)
-            except (campaign.TransportError, ValueError, KeyError, TypeError):
+            except (campaign.TransportError, http.client.HTTPException, ValueError, KeyError, TypeError):
                 break
             if journal["state"] in {"terminal", "fenced", "expired"}:
                 break

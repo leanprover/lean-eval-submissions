@@ -143,39 +143,113 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                 self.assertNotIn(SECRET, marker.report_path().read_text())
                 self.assertNotIn(marker.campaign.load(directory / "nonce.json")["runner_nonce"], marker.report_path().read_text())
 
-    def test_drifted_host_is_retained_and_status_reads_use_fresh_credentials(self):
+    def drift_fixture(self, root):
+        directory = self.prepared(root)
+        observation = self.observation(directory)
+        scope = marker.campaign.load(marker.report_path())["scope"]
+        expected = marker.binding(scope, VERSION, observation)
+        profile = marker.campaign.load(directory / "profile.json")
+        drifted = {"architecture": profile["architecture"], "kernel_release": "6.18.99-cloudflare-firecracker-2026.12.1",
+                   "cpu_model": profile["cpu_model"]}
+        active = self.journal(scope, expected, "active", [{"operation": "sandbox_handle", "state": "started"}])
+        return directory, observation, expected, drifted, self.journal(scope, expected), active, self.journal(scope, expected, "terminal")
+
+    def marker_response(self, expected, host):
+        return {"schema_version": 1, "marker_instance_id": expected["marker_instance_id"], **host,
+                "network_policy": "disabled", "network_probe": "blocked", "destruction": "confirmed"}
+
+    def test_drifted_host_is_retained_and_each_status_read_uses_a_fresh_credential(self):
         with tempfile.TemporaryDirectory() as temp:
             root, env = self.fixture(temp)
             with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
-                directory = self.prepared(root)
-                observation = self.observation(directory)
-                scope = marker.campaign.load(marker.report_path())["scope"]
-                expected = marker.binding(scope, VERSION, observation)
-                prepared = self.journal(scope, expected)
-                terminal = self.journal(scope, expected, "terminal")
-                profile = marker.campaign.load(directory / "profile.json")
-                drifted = {"architecture": profile["architecture"], "kernel_release": "6.18.99-cloudflare-firecracker-2026.12.1",
-                           "cpu_model": profile["cpu_model"]}
-                credentials = iter(["first-credential", "second-credential", "third-credential", "fourth-credential"])
+                directory, observation, expected, drifted, prepared, active, terminal = self.drift_fixture(root)
+                minted = []
+                def token(timeout=30):
+                    minted.append(timeout)
+                    return f"credential-{len(minted)}"
                 used = []
                 def post(path, body, credential, timeout=5, checkpoint=None):
                     used.append((path, credential))
                     if path == "":
-                        return 200, {"schema_version": 1, "marker_instance_id": expected["marker_instance_id"], **drifted,
-                                     "network_policy": "disabled", "network_probe": "blocked", "destruction": "confirmed"}
-                    return 200, self.envelope(terminal if len(used) == 4 else prepared)
-                with mock.patch.object(marker, "marker_body", return_value=observation), \
-                     mock.patch.object(marker, "token", side_effect=lambda: next(credentials)), \
+                        return 200, self.marker_response(expected, drifted)
+                    statuses = [p for p, _ in used if p == "/phase-status"]
+                    return 200, self.envelope(prepared if len(statuses) <= 1 else active if len(statuses) == 2 else terminal)
+                with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
                      mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
-                     self.assertRaises(ValueError):
+                     mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
                     marker.run(directory)
-                self.assertEqual(used, [("/phase-proof", "first-credential"), ("/phase-status", "first-credential"),
-                                        ("", "first-credential"), ("/phase-status", "second-credential")])
+                self.assertEqual(used, [("/phase-proof", "credential-1"), ("/phase-status", "credential-1"), ("", "credential-1"),
+                                        ("/phase-status", "credential-2"), ("/phase-status", "credential-3")])
+                self.assertEqual([p for p, _ in used].count(""), 1)
+                self.assertTrue(all(0 < timeout <= 30 for timeout in minted))
                 report = marker.campaign.load(marker.report_path())
                 self.assertEqual(report["observed_runtime"], drifted)
                 self.assertFalse(report["profile_matched"])
                 self.assertEqual(report["marker_verdict"], "incomplete")
-                self.assertNotIn("credential", marker.report_path().read_text())
+                self.assertEqual(report["journal"]["state"], "terminal")
+                self.assertFalse(marker.campaign.load(directory / "receipt.json")["safe_to_delete"])
+                self.assertNotIn("credential-", marker.report_path().read_text())
+
+    def test_failed_or_late_mint_stops_polling_without_a_second_marker(self):
+        failures = (marker.campaign.TransportError("mint"), marker.http.client.IncompleteRead(b""), ValueError("mint"))
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as temp:
+                root, env = self.fixture(temp)
+                with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                    directory, observation, expected, drifted, prepared, active, terminal = self.drift_fixture(root)
+                    profile = marker.campaign.load(directory / "profile.json")
+                    minted = []
+                    def token(timeout=30):
+                        minted.append(timeout)
+                        if len(minted) > 1:
+                            raise failure
+                        return SECRET
+                    paths = []
+                    def post(path, body, credential, timeout=5, checkpoint=None):
+                        paths.append(path)
+                        if path == "":
+                            return 200, self.marker_response(expected, {k: profile[k] for k in ("architecture", "kernel_release", "cpu_model")})
+                        return 200, self.envelope(prepared)
+                    with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
+                         mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                         self.assertRaises(ValueError):
+                        marker.run(directory)
+                    self.assertEqual(paths, ["/phase-proof", "/phase-status", ""])
+                    report = marker.campaign.load(marker.report_path())
+                    self.assertTrue(report["profile_matched"])
+                    self.assertEqual(report["marker_verdict"], "incomplete")
+                    self.assertFalse(marker.campaign.load(directory / "receipt.json")["safe_to_delete"])
+                    self.assertNotIn(SECRET, marker.report_path().read_text())
+
+    def test_status_mint_is_bounded_by_the_observation_deadline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, env = self.fixture(temp)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                directory, observation, expected, drifted, prepared, active, terminal = self.drift_fixture(root)
+                clock = [1000.0]
+                marker_returned = []
+                minted = []
+                def token(timeout=30):
+                    minted.append(timeout)
+                    clock[0] += timeout
+                    return SECRET
+                def post(path, body, credential, timeout=5, checkpoint=None):
+                    if path == "":
+                        marker_returned.append(clock[0])
+                        return 200, self.marker_response(expected, drifted)
+                    clock[0] += timeout  # a slow status read uses its whole socket limit
+                    return 200, self.envelope(prepared)
+                def sleep(seconds):
+                    clock[0] += seconds
+                with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", side_effect=token), \
+                     mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                     mock.patch.object(marker.time, "monotonic", side_effect=lambda: clock[0]), \
+                     mock.patch.object(marker.time, "sleep", side_effect=sleep), self.assertRaises(ValueError):
+                    marker.run(directory)
+                self.assertTrue(all(0 < timeout <= 30 for timeout in minted))
+                self.assertEqual(len(marker_returned), 1)
+                self.assertLess(len(minted), 5)
+                self.assertLessEqual(clock[0] - marker_returned[0], 90.0)
 
     def test_unbound_marker_response_never_records_host_values(self):
         with tempfile.TemporaryDirectory() as temp:
