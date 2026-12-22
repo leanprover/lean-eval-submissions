@@ -849,6 +849,35 @@
         "ref": "8165d60fc7f158246579b578946a1d519f1c1de6",
         "repo": "antoinegg1/lean-eval-lot-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T23:40:54Z",
+      "benchmark_commit": "eed40b8ceab73c1b00e4bdb23443f094af37e3df",
+      "declared_model": "Humanifa + GPT 5.6 sol",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29b51-1501-7540-a9e1-3d4f58c22a4f"
+      },
+      "problem_id": "conway_knot_not_smoothly_slice",
+      "production_metadata": {
+        "billing_mode": "api",
+        "component_models": [
+          "GPT-6.2 Astra (via Codex)"
+        ],
+        "credit_identity": "Humanfia",
+        "harness": "Humanfia LOT (Lean Option Tree) autonomous recursive decomposition orchestrator",
+        "human_involvement": "Fully machine-written Lean proof produced by Humanfia's LOT orchestrator; humans built the orchestrator and operated the verification infrastructure",
+        "notes": "Public team identity 'Humanifa + GPT 5.6 sol' kept for leaderboard consistency with prior Humanfia submissions (not a model list). Underlying model: GPT-6.2 Astra (via Codex) running autonomously under Humanfia's LOT (Lean Option Tree) orchestrator (119/153 obligations proved, 69.0h wall clock). Builds on Mathlib and pinned lean-pool (5,747 Lean files; import-closure submission export with full attribution in NOTICE and LICENSES/lean-pool/LICENSE; 1,413 DAG-bounding imports added in finite certificate check modules to cap concurrent elaboration width). Verified locally before submission on Lean v4.36.0 + Mathlib fc4f59e5 with official comparator, NanoDa, and Lean kernel replay (ACCEPTED, exit 0, permitted axioms propext, Classical.choice, Quot.sound).",
+        "wall_time_seconds": 248417
+      },
+      "result_id": "r2_bf2ffb8136481f17f04279b59bb460ca183ae1cf7f37d1b1f541549bdb76c5ef",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "920f10af6653245f094130a34a8993e5825e2a3a",
+        "repo": "antoinegg1/lean-eval-lot-solutions"
+      }
     }
   ],
   "schema_version": 2,
