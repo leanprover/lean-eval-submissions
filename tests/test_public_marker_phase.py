@@ -252,27 +252,29 @@ class FiniteMarkerPhaseTests(unittest.TestCase):
                 self.assertLessEqual(clock[0] - marker_returned[0], 90.0)
 
     def test_unbound_marker_response_never_records_host_values(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root, env = self.fixture(temp)
-            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
-                directory = self.prepared(root)
-                observation = self.observation(directory)
-                profile = marker.campaign.load(directory / "profile.json")
-                scope = marker.campaign.load(marker.report_path())["scope"]
-                expected = marker.binding(scope, VERSION, observation)
-                def post(path, body, credential, timeout=5, checkpoint=None):
-                    if path == "":
-                        return 200, {"schema_version": 1, "marker_instance_id": "0" * 64,
-                                     **{key: profile[key] for key in ("architecture", "kernel_release", "cpu_model")},
-                                     "network_policy": "disabled", "network_probe": "blocked", "destruction": "confirmed"}
-                    return 200, self.envelope(self.journal(scope, expected))
-                with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
-                     mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
-                     mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
-                    marker.run(directory)
-                report = marker.campaign.load(marker.report_path())
-                self.assertNotIn("observed_runtime", report)
-                self.assertFalse(report["profile_matched"])
+        for label, overrides in (("instance", {"marker_instance_id": "0" * 64}), ("schema_true", {"schema_version": True}),
+                                 ("schema_float", {"schema_version": 1.0})):
+            with self.subTest(label), tempfile.TemporaryDirectory() as temp:
+                root, env = self.fixture(temp)
+                with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(marker, "ROOT", root):
+                    directory = self.prepared(root)
+                    observation = self.observation(directory)
+                    profile = marker.campaign.load(directory / "profile.json")
+                    scope = marker.campaign.load(marker.report_path())["scope"]
+                    expected = marker.binding(scope, VERSION, observation)
+                    def post(path, body, credential, timeout=5, checkpoint=None):
+                        if path == "":
+                            response = self.marker_response(expected, {key: profile[key] for key in ("architecture", "kernel_release", "cpu_model")})
+                            response.update(overrides)
+                            return 200, response
+                        return 200, self.envelope(self.journal(scope, expected))
+                    with mock.patch.object(marker, "marker_body", return_value=observation), mock.patch.object(marker, "token", return_value=SECRET), \
+                         mock.patch.object(marker, "post", side_effect=post), mock.patch.object(marker.campaign, "endpoint_health"), \
+                         mock.patch.object(marker.time, "sleep"), self.assertRaises(ValueError):
+                        marker.run(directory)
+                    report = marker.campaign.load(marker.report_path())
+                    self.assertNotIn("observed_runtime", report)
+                    self.assertFalse(report["profile_matched"])
 
     def test_failed_proof_never_sends_marker_and_pending_timeout_is_not_capacity_or_retry(self):
         for fail_proof in (False, True):
