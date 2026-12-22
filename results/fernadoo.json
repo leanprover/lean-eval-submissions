@@ -1751,6 +1751,27 @@
         "ref": "ad645f633fbcd982a615008b30d51b1c6851d067",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T11:26:08Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29d44-9fd1-72e3-90c8-4e2931895919"
+      },
+      "problem_id": "annals_on_property_t",
+      "production_metadata": {
+        "notes": "Port of the November 25 Infinigence AI proof with reduced certificate checks to Lean 4.36.0."
+      },
+      "result_id": "r2_27bd392f3b7d7b22d6bbb9870f1fe9c5641eed3a6fcd7639d364509fafea1079",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "8565b6811f676230976e9373fe4f2a68d3b1f3d3",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
