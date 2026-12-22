@@ -53,7 +53,7 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
             read_lifecycle_states(tracked, "production"),
             {
                 "result": "false",
-                "result-amendment-maintainer": "true",
+                "result-amendment-maintainer": "false",
                 "model-identity": "true",
             },
         )
@@ -65,7 +65,7 @@ class WorkerLifecycleConfigurationTests(unittest.TestCase):
             read_lifecycle_state(
                 tracked, "production", "result-amendment-maintainer"
             ),
-            "true",
+            "false",
         )
         self.assertEqual(read_lifecycle_state(tracked, "production", "result"), "false")
 
