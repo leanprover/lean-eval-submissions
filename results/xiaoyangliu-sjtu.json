@@ -2227,6 +2227,25 @@
         "ref": "f3c699dbfd6827f94abb90d932ceefbb584c3b27",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T08:29:22Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29cb3-b241-76a4-bcf9-6745ba3dffc7"
+      },
+      "problem_id": "hopf_s6_complex_structure",
+      "production_metadata": {},
+      "result_id": "r2_235df4e9e281c9a561cc22e0631aacf4e6f46a6542176a8f913e783b72120f9d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "76334d67a5d687d79baa177715697ef6144e7ce8",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
