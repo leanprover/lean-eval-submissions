@@ -1709,6 +1709,27 @@
         "ref": "283fff71cbc91e8dd47c8698e983b7b1794c864d",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T10:40:39Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI (port of Forall by Astrio Labs)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29d45-c4c9-7b0a-acd2-cf584926d882"
+      },
+      "problem_id": "coc_strong_normalization",
+      "production_metadata": {
+        "notes": "Reproduction of the public Forall (Astrio) proof by Astrio Labs, GPT-6 Astra. Source https://github.com/astrio-labs/forall-lean-eval at 7650b121f37adc88b413f9fdffb52d951f13dff9, proofs/coc_strong_normalization. Adapted deprecated names and proof syntax for Lean 4.36.0."
+      },
+      "result_id": "r2_bbee5176b9160e50fd20bde2ceac73c85af14ef8124652d368f18531ea751293",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "c73015d917901b3144a172061cb033332d51d3d6",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
