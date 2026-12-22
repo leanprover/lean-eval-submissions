@@ -831,8 +831,24 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         self.assertIn("--config wrangler.jsonc", state_step)
         self.assertIn("--environment production", state_step)
         self.assertIn("--family result", state_step)
+        self.assertIn("--family result-amendment-maintainer", state_step)
         self.assertIn("--family model-identity", state_step)
         self.assertNotIn("EXPECTED_LIFECYCLE_ENABLED", production)
+        self.assertEqual(
+            production.count(
+                "EXPECTED_AMENDMENT_MAINTAINER_ENABLED: "
+                "${{ steps.production-lifecycle.outputs.amendment_maintainer_enabled }}"
+            ),
+            3,
+        )
+        self.assertEqual(
+            production.count(
+                'assert body["result_amendment_maintainer_api_enabled"] is (\n'
+                '              amendment_maintainer_enabled == "true"\n'
+                "          )"
+            ),
+            3,
+        )
         self.assertEqual(
             production.count(
                 "EXPECTED_RESULT_LIFECYCLE_ENABLED: "
@@ -862,13 +878,13 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         for field in (
             "legacy_result_owner_api_enabled",
             "result_amendment_owner_api_enabled",
-            "result_amendment_maintainer_api_enabled",
             "model_identity_owner_api_enabled",
             "model_identity_maintainer_api_enabled",
             "release_opt_in_api_enabled",
         ):
             with self.subTest(field=field):
                 self.assertEqual(production.count(f'"{field}",'), 3)
+        self.assertNotIn('"result_amendment_maintainer_api_enabled",', production)
         self.assertEqual(
             production.count('body["model_identity_consolidation_api_enabled"] is False'),
             3,
@@ -886,14 +902,15 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
             DEPLOY.split("  pull_request:", 1)[1].split("  push:", 1)[0],
         )
 
-    def test_deployments_require_the_dark_maintainer_gate_without_exposing_allowlist(
+    def test_deployments_check_the_maintainer_gate_without_exposing_allowlist(
         self,
     ) -> None:
+        staging = DEPLOY.split("\n  deploy-production:", 1)[0]
         self.assertIn(
-            'body["result_amendment_maintainer_api_enabled"] is False', DEPLOY
+            'body["result_amendment_maintainer_api_enabled"] is False', staging
         )
         self.assertEqual(
-            DEPLOY.count('"result_amendment_maintainer_api_enabled",'), 3
+            DEPLOY.count('body["result_amendment_maintainer_api_enabled"] is ('), 3
         )
         self.assertNotIn('body["RESULT_AMENDMENT_MAINTAINERS"]', DEPLOY)
         self.assertNotIn('body["result_amendment_maintainers"]', DEPLOY)
@@ -1156,11 +1173,19 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
         }
         for environment, (configuration, base_url) in expected.items():
             with self.subTest(environment=environment):
-                # Production intake and the model-identity APIs are tracked on;
-                # the result and release APIs stay off until they are
-                # re-enabled separately.
+                # Production intake, the model-identity APIs and the
+                # result-amendment maintainer API are tracked on; the result
+                # owner and release APIs stay off until they are re-enabled
+                # separately.
                 expected_lifecycle = "false"
-                expected_maintainers = "[]"
+                expected_amendment_maintainer = (
+                    "true" if environment == "production" else "false"
+                )
+                expected_maintainers = (
+                    '[{"github_id":477956,"login":"kim-em"}]'
+                    if environment == "production"
+                    else "[]"
+                )
                 expected_model_identity = (
                     "true" if environment == "production" else "false"
                 )
@@ -1186,7 +1211,7 @@ class WorkerDeploymentWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     configuration["vars"]["RESULT_AMENDMENT_MAINTAINER_API_ENABLED"],
-                    expected_lifecycle,
+                    expected_amendment_maintainer,
                 )
                 self.assertEqual(
                     configuration["vars"]["RESULT_AMENDMENT_MAINTAINERS"],

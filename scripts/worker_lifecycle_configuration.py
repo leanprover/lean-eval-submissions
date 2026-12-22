@@ -2,11 +2,15 @@
 """Read one reviewed Worker's tracked lifecycle launch state.
 
 The launch flags are independently enforced by the Worker, but production
-rollout deliberately changes them as two bounded capability sets: the result
-and release family, and the model-identity family.  Each family is all on or
-all off, with exactly one maintainer identity when on.  This parser keeps that
-tracked rollout state closed and keeps model consolidation and release opt-out
-off.
+rollout deliberately changes them as three bounded capability sets: the
+result and release family, the result-amendment maintainer family, and the
+model-identity family.  Each family is all on or all off, and a family with a
+maintainer array has exactly one maintainer identity when on.  The result
+family can only be on while the result-amendment maintainer family is on, so
+owner requests always have a reviewer; the maintainer family alone may be on,
+which lets a maintainer override and finalize retractions without opening the
+owner routes.  This parser keeps that tracked rollout state closed and keeps
+model consolidation and release opt-out off.
 """
 
 from __future__ import annotations
@@ -21,14 +25,17 @@ from typing import Any
 
 MAX_CONFIG_BYTES = 1024 * 1024
 ENVIRONMENTS = {"staging", "production"}
-FAMILIES: dict[str, tuple[tuple[str, ...], str]] = {
+FAMILIES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "result": (
         (
             "LEGACY_RESULT_OWNER_API_ENABLED",
             "RESULT_AMENDMENT_OWNER_API_ENABLED",
-            "RESULT_AMENDMENT_MAINTAINER_API_ENABLED",
             "RELEASE_OPT_IN_API_ENABLED",
         ),
+        None,
+    ),
+    "result-amendment-maintainer": (
+        ("RESULT_AMENDMENT_MAINTAINER_API_ENABLED",),
         "RESULT_AMENDMENT_MAINTAINERS",
     ),
     "model-identity": (
@@ -40,7 +47,9 @@ FAMILIES: dict[str, tuple[tuple[str, ...], str]] = {
     ),
 }
 LAUNCH_FLAGS = tuple(flag for flags, _ in FAMILIES.values() for flag in flags)
-MAINTAINER_VARIABLES = tuple(maintainers for _, maintainers in FAMILIES.values())
+MAINTAINER_VARIABLES = tuple(
+    maintainers for _, maintainers in FAMILIES.values() if maintainers is not None
+)
 LOGIN = re.compile(r"[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\Z")
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -163,8 +172,15 @@ def read_lifecycle_states(path: pathlib.Path, environment: str) -> dict[str, str
         state = states.pop()
         if not isinstance(state, str):
             raise LifecycleConfigurationError("launch lifecycle state is invalid")
-        _maintainers(variables.get(maintainers), 1 if state == "true" else 0, maintainers)
+        if maintainers is not None:
+            _maintainers(
+                variables.get(maintainers), 1 if state == "true" else 0, maintainers
+            )
         result[family] = state
+    if result["result"] == "true" and result["result-amendment-maintainer"] != "true":
+        raise LifecycleConfigurationError(
+            "result launch family requires the result-amendment maintainer family"
+        )
     return result
 
 
