@@ -1794,6 +1794,29 @@
         "ref": "236c5fb046a6bea78d2ce835f997c6daf17f7a4a",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T16:07:43Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29de6-b401-7205-a2fd-4913372be176"
+      },
+      "problem_id": "kepler_conjecture",
+      "production_metadata": {
+        "harness": "Infinigence AI with Codex",
+        "notes": "Public proof by Zhang Zhuo (lispc), https://github.com/lispc/kepler-lean4/tree/80a5415c72804cc74c3dbcaa98b8b1ae895cce35. Adapted module paths and connected Kepler.leanEval_delta_three_eq to the LeanEval 4.37 statement.",
+        "web_access": true
+      },
+      "result_id": "r2_9d1ee43332230611d263fe680521c3180d938b22bf75105886afe1c50ee8e4bd",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "b12c11eb65aba55266347700f44d47e440373270",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
