@@ -1730,6 +1730,27 @@
         "ref": "c73015d917901b3144a172061cb033332d51d3d6",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T10:52:21Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI (port of Forall by Astrio Labs)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29d44-e621-7025-9284-93ce77ce9dea"
+      },
+      "problem_id": "rcf_quantifier_elimination",
+      "production_metadata": {
+        "notes": "Reproduction of the public Forall (Astrio) proof by Astrio Labs, GPT-6 Astra. Source https://github.com/astrio-labs/forall-lean-eval at 7650b121f37adc88b413f9fdffb52d951f13dff9, proofs/rcf_quantifier_elimination. Adapted deprecated names and proof syntax for Lean 4.36.0."
+      },
+      "result_id": "r2_87ef69d0a243415dc46df2dd0c74bc003e40fcb92a28a29789f399c50d2daab2",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "ad645f633fbcd982a615008b30d51b1c6851d067",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
