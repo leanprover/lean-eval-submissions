@@ -18,6 +18,25 @@
         "ref": "37459fd61247ab7b374d82db58cebb36ee5bee85",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-22T07:51:02Z",
+      "benchmark_commit": "92eb70337654069e7ca72e6f948cafd280865125",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a29c6a-b6a9-7a29-b20f-d0ee526168cd"
+      },
+      "problem_id": "milnor_exotic_sphere_seven",
+      "production_metadata": {},
+      "result_id": "r2_dd4d88bb59ebf3e338d86abf61cef44223c86ea54b8296b9bd84807d2a5f17d6",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "a29bf40a873de0c1d981ed3b1784446be4cad2c7",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
