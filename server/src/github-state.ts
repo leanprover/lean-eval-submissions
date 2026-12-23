@@ -1053,6 +1053,29 @@ async function isCommitReachable(
   );
 }
 
+/**
+ * Require `head` to be `bound` or a fast-forward descendant of it. A proven
+ * divergence is final; missing or inconclusive comparison evidence (for
+ * example a lagging replica) stays retryable and never authorizes a write.
+ */
+async function assertDescendsFrom(
+  config: GitHubStateConfig,
+  fetcher: GitHubFetch,
+  bound: string,
+  head: string,
+): Promise<void> {
+  if (head === bound) return;
+  const comparison = await jsonCall(config, fetcher, `/compare/${bound}...${head}`);
+  if (comparison === null) {
+    throw new GitHubStateError(503, "bound State comparison was unavailable");
+  }
+  const data = object(comparison, "bound State comparison");
+  const mergeBase = nested(data, ["merge_base_commit", "sha"]);
+  if (data.status === "ahead" && mergeBase === bound) return;
+  if (data.status === "diverged" || data.status === "ahead") throw new StateLineageError();
+  throw new GitHubStateError(503, "bound State comparison was not conclusive");
+}
+
 async function updateReference(
   config: GitHubStateConfig,
   fetcher: GitHubFetch,
@@ -5000,20 +5023,10 @@ export class GitHubStateRepository {
         if (canonicalJson(existing.value) !== canonicalJson(event)) {
           throw new StateEventConflictError(path);
         }
+        await assertDescendsFrom(this.#config, this.#fetcher, boundCommit, snapshot.headSha);
         return { commit: snapshot.headSha, path, created: false };
       }
-      if (snapshot.headSha !== boundCommit) {
-        const comparison = await jsonCall(
-          this.#config,
-          this.#fetcher,
-          `/compare/${boundCommit}...${snapshot.headSha}`,
-        );
-        if (comparison === null) throw new StateLineageError();
-        const data = object(comparison, "bound State comparison");
-        if (data.status !== "ahead" || nested(data, ["merge_base_commit", "sha"]) !== boundCommit) {
-          throw new StateLineageError();
-        }
-      }
+      await assertDescendsFrom(this.#config, this.#fetcher, boundCommit, snapshot.headSha);
       const commit = await createCommit(this.#config, this.#fetcher, snapshot, [event]);
       if ((await updateReference(this.#config, this.#fetcher, commit)) === "applied") {
         return { commit, path, created: true };

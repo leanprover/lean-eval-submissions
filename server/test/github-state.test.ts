@@ -8,6 +8,7 @@ import {
   DISPATCH_UPDATE_MAX_SUBREQUESTS,
   MODEL_IDENTITY_WRITE_MAX_SUBREQUESTS,
   type GitHubFetch,
+  GitHubStateError,
   GitHubStateRepository,
   ResultIdentityCollisionError,
   StateEventConflictError,
@@ -2587,12 +2588,10 @@ describe("atomic Git State append", () => {
     expect((JSON.parse(commitRequestBody) as { parents: string[] }).parents).toEqual([HEAD]);
   });
 
-  it("rejects a bound event when State does not descend from the binding", async () => {
+  it("rejects a bound event when State provably does not descend from the binding", async () => {
     for (const comparison of [
       json({ status: "diverged", merge_base_commit: { sha: "8".repeat(40) } }),
-      json({ status: "behind", merge_base_commit: { sha: HEAD } }),
       json({ status: "ahead", merge_base_commit: { sha: "8".repeat(40) } }),
-      new Response(null, { status: 404 }),
     ]) {
       const fetcher = sequence([
         json({ object: { sha: HEAD } }),
@@ -2604,6 +2603,48 @@ describe("atomic Git State append", () => {
         .rejects.toBeInstanceOf(StateLineageError);
       expect(fetcher).toHaveBeenCalledTimes(4);
     }
+  });
+
+  it("keeps inconclusive lineage evidence retryable without writing", async () => {
+    for (const comparison of [
+      new Response(null, { status: 404 }),
+      json({ status: "behind", merge_base_commit: { sha: HEAD } }),
+      json({ status: "identical", merge_base_commit: { sha: HEAD } }),
+    ]) {
+      const fetcher = sequence([
+        json({ object: { sha: HEAD } }),
+        json({ tree: { sha: TREE } }),
+        new Response(null, { status: 404 }),
+        comparison,
+      ]);
+      await expect(repository(fetcher).appendEventDescendingFrom(EVENT, "9".repeat(40)))
+        .rejects.toBeInstanceOf(GitHubStateError);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it("checks lineage before reporting an already consumed bound event", async () => {
+    const bound = "9".repeat(40);
+    const diverged = sequence([
+      json({ object: { sha: HEAD } }),
+      json({ tree: { sha: TREE } }),
+      contents(EVENT),
+      json({ status: "diverged", merge_base_commit: { sha: "8".repeat(40) } }),
+    ]);
+    await expect(repository(diverged).appendEventDescendingFrom(EVENT, bound))
+      .rejects.toBeInstanceOf(StateLineageError);
+
+    const descendant = sequence([
+      json({ object: { sha: HEAD } }),
+      json({ tree: { sha: TREE } }),
+      contents(EVENT),
+      json({ status: "ahead", merge_base_commit: { sha: bound } }),
+    ]);
+    await expect(repository(descendant).appendEventDescendingFrom(EVENT, bound)).resolves.toEqual({
+      commit: HEAD,
+      created: false,
+      path: `events/01/${EVENT.event_id}.json`,
+    });
   });
 
   it("recovers a bound append after a collision committed the exact event", async () => {
@@ -2618,6 +2659,7 @@ describe("atomic Git State append", () => {
       json({ object: { sha: movedHead } }),
       json({ tree: { sha: "6".repeat(40) } }),
       contents(EVENT),
+      json({ status: "ahead", merge_base_commit: { sha: HEAD } }),
     ]);
     await expect(repository(fetcher).appendEventDescendingFrom(EVENT, HEAD)).resolves.toEqual({
       commit: movedHead,

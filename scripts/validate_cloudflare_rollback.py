@@ -146,7 +146,7 @@ EVALUATION_V2_CALLBACK_DIGESTS = frozenset({
     "98826a79d06851f1442b48d4149a4d46727012a5fda39964c71025e6bb8a2905",
     "7bb069692fe5445e2e69d733f86208f286a5dd6bbdd60f38534812dccd8b5b2b",
     "f30b8ce832d69162c940c073dfc6ebc0e826f43f0deef4378fb3bc0d2c241742",
-    "d0c8f4939bb38f93fc11d20f460ad3a096775a33137809ee4019ccc519b99887",
+    "0d62493fa2acc30a059d7b17d02fc3d110aa458127d9202640d25e8228bcea12",
 })
 STATE_CONTRACT_ROOT_KINDS = {
     "README.md": ("100644", "blob"),
@@ -1687,6 +1687,21 @@ def validate_health(
         raise RollbackValidationError(f"{component} health differs: {wrong}")
 
 
+def _prior_enabled_intake(response: dict[str, Any]) -> bool:
+    """Recognize the closed durable or leased intake fields of a prior version."""
+    configured = response.get("intake_configured_enabled")
+    effective = response.get("intake_effective_enabled")
+    expiry = response.get("intake_lease_expires_at")
+    if configured is not True or type(effective) is not bool:
+        return False
+    if response.get("intake_enabled") is not effective:
+        return False
+    mode = response.get("intake_enablement_mode")
+    if mode == "durable":
+        return effective is True and expiry is None
+    return mode == "leased" and type(expiry) is int and expiry > 0
+
+
 def classify_production_state_readiness(
     response: dict[str, Any],
     http_status: int,
@@ -1730,14 +1745,21 @@ def classify_production_state_readiness(
             "production State readiness proof is not a closed document"
         )
     state_commit = response.get("state_commit")
+    disabled = (
+        response.get("intake_configured_enabled") is False
+        and response.get("intake_effective_enabled") is False
+        and response.get("intake_enabled") is False
+        and response.get("intake_enablement_mode") == "disabled"
+        and response.get("intake_lease_expires_at") is None
+    )
+    if not disabled and _prior_enabled_intake(response):
+        # An edge still serving the version before the disabled deploy; the
+        # State proof itself is only accepted once the disabled one answers.
+        return None
     if (
         response.get("status") != "state_writer_ready"
         or response.get("environment") != "production"
-        or response.get("intake_configured_enabled") is not False
-        or response.get("intake_effective_enabled") is not False
-        or response.get("intake_enabled") is not False
-        or response.get("intake_enablement_mode") != "disabled"
-        or response.get("intake_lease_expires_at") is not None
+        or not disabled
         or response.get("state_branch_protected") is not True
         or response.get("state_contract_verified") is not True
         or response.get("state_contract_commit") != expected_contract

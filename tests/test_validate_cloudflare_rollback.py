@@ -297,6 +297,41 @@ class ProductionConvergenceClassificationTests(unittest.TestCase):
                 STATE_SCHEMA_SHA256,
             )
 
+    def test_retries_a_prior_enabled_version_before_the_disabled_one_answers(self) -> None:
+        durable = self.readiness()
+        durable.update(
+            intake_configured_enabled=True,
+            intake_effective_enabled=True,
+            intake_enabled=True,
+            intake_enablement_mode="durable",
+        )
+        leased = dict(durable, intake_enablement_mode="leased", intake_lease_expires_at=2_000)
+        expired = dict(
+            leased,
+            intake_effective_enabled=False,
+            intake_enabled=False,
+        )
+        for prior in (durable, leased, expired):
+            with self.subTest(prior=prior["intake_enablement_mode"]):
+                self.assertIsNone(
+                    rollback.classify_production_state_readiness(
+                        prior, 200, PROTECTED_STATE_COMMIT, STATE_SCHEMA_SHA256
+                    )
+                )
+        for corrupt in (
+            dict(durable, intake_enabled=False),
+            dict(durable, intake_lease_expires_at=2_000),
+            dict(leased, intake_lease_expires_at=None),
+            dict(durable, intake_enablement_mode="invalid"),
+            dict(self.readiness(), intake_enabled=True),
+        ):
+            with self.subTest(corrupt=corrupt), self.assertRaisesRegex(
+                rollback.RollbackValidationError, "differs from the reviewed contract"
+            ):
+                rollback.classify_production_state_readiness(
+                    corrupt, 200, PROTECTED_STATE_COMMIT, STATE_SCHEMA_SHA256
+                )
+
     def test_retries_only_closed_state_unavailable(self) -> None:
         self.assertIsNone(
             rollback.classify_production_state_readiness(
