@@ -2309,6 +2309,27 @@
         "ref": "d2890f59fdf3d0ba93077c3e14fd0e96129af076",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-23T03:27:28Z",
+      "benchmark_commit": "a9f374884eab46a1eefa067b312341de39a6b6d2",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a05f-9f59-7bb5-abc7-7d12ff22da0f"
+      },
+      "problem_id": "poincare_3d_topological",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_b08036781a9aeb5fa16df071c1411f3d5d8e9d8843d55d91c2a82a67a191ee65",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "3327226ce57a067d1954468553324c4a55681032",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
