@@ -1885,17 +1885,30 @@ describe("production intake lease smoke", () => {
 
   it("reports a GitHub body read timeout as the closed retryable response", async () => {
     const env = { ...(await leasedEnvironment()), ...(await stateAppEnv()) };
-    const stateFetch = vi.fn<GitHubFetch>(() => Promise.resolve(new Response(new ReadableStream({
+    const timingOut = () => new Response(new ReadableStream({
       pull(controller) {
         controller.error(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
       },
-    }), { status: 200, headers: { "content-type": "application/json" } })));
+    }), { status: 200, headers: { "content-type": "application/json" } });
+    // Mint the State token normally, then fail the State branch-read body.
+    const replies = [...stateAppTokenReplies(), timingOut()];
+    const stateFetch = vi.fn<GitHubFetch>(() => {
+      const reply = replies.shift();
+      if (reply === undefined) throw new Error("unexpected State request");
+      return Promise.resolve(reply);
+    });
     const response = await handleRequest(request(), env, LIFECYCLE, {
       now: () => NOW_MS,
       stateFetch,
     });
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ error: "state_unavailable" });
+    expect(stateFetch).toHaveBeenCalledTimes(3);
+    const branchRead = stateFetch.mock.calls[2]?.[0];
+    const branchReadUrl = branchRead instanceof Request
+      ? branchRead.url
+      : branchRead instanceof URL ? branchRead.href : branchRead ?? "";
+    expect(branchReadUrl).toContain("/git/ref/heads/");
   });
 
   it("reports a disabled version as a closed not-effective response", async () => {
