@@ -371,6 +371,14 @@ export class StateUpdateOutcomeUnknownError extends Error {
   }
 }
 
+/** The bound State commit is not an ancestor of the current protected head. */
+export class StateLineageError extends Error {
+  constructor() {
+    super("current State head does not descend from the bound commit");
+    this.name = "StateLineageError";
+  }
+}
+
 export class StateEventConflictError extends Error {
   constructor(path: string) {
     super(`immutable State event already exists at ${path}`);
@@ -4968,12 +4976,17 @@ export class GitHubStateRepository {
     return { commit: outcome.commit, path, created: outcome.created };
   }
 
-  async appendEventAtHead(
+  /**
+   * Append one event on a head that is the bound commit or a fast-forward
+   * descendant of it. Ordinary State writers may advance the branch after the
+   * binding; a rewritten, diverged, or unknown lineage fails closed.
+   */
+  async appendEventDescendingFrom(
     event: WritableStateEvent,
-    expectedHead: string,
+    boundCommit: string,
   ): Promise<{ commit: string; path: string; created: boolean }> {
     validateStateEvent(event);
-    if (!SHA.test(expectedHead)) throw new TypeError("expected State head must be a commit SHA");
+    if (!SHA.test(boundCommit)) throw new TypeError("bound State commit must be a commit SHA");
     const path = stateEventPath(event);
     for (let attempt = 0; attempt <= MAX_WRITE_ATTEMPTS; attempt += 1) {
       const snapshot = await branchSnapshot(this.#config, this.#fetcher);
@@ -4989,8 +5002,17 @@ export class GitHubStateRepository {
         }
         return { commit: snapshot.headSha, path, created: false };
       }
-      if (snapshot.headSha !== expectedHead) {
-        throw new GitHubStateError(409, "State moved before the bound event append");
+      if (snapshot.headSha !== boundCommit) {
+        const comparison = await jsonCall(
+          this.#config,
+          this.#fetcher,
+          `/compare/${boundCommit}...${snapshot.headSha}`,
+        );
+        if (comparison === null) throw new StateLineageError();
+        const data = object(comparison, "bound State comparison");
+        if (data.status !== "ahead" || nested(data, ["merge_base_commit", "sha"]) !== boundCommit) {
+          throw new StateLineageError();
+        }
       }
       const commit = await createCommit(this.#config, this.#fetcher, snapshot, [event]);
       if ((await updateReference(this.#config, this.#fetcher, commit)) === "applied") {

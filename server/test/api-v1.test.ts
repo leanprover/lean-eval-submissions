@@ -40,6 +40,7 @@ import {
   ResultIdentityCollisionError,
   ResultOwnerStateError,
   StateEventConflictError,
+  StateLineageError,
   StateUpdateOutcomeUnknownError,
   type GitHubFetch,
   type LegacyResultBackfillRequest,
@@ -188,6 +189,8 @@ class MemoryState implements StateAccess {
   readonly intakeClaims = new Map<string, IntakeClaim>();
   created = true;
   head = "d".repeat(40);
+  /** Commits the current head fast-forwards from, in addition to itself. */
+  readonly headAncestors = new Set<string>();
   readonly legacyClaims: LegacyResultClaimRequest[] = [];
   readonly legacyBackfills: LegacyResultBackfillRequest[] = [];
   readonly problemRepairRequests: ResultProblemRepairRequest[] = [];
@@ -221,9 +224,9 @@ class MemoryState implements StateAccess {
     return Promise.resolve({ created: this.created });
   }
 
-  appendEventAtHead(
+  appendEventDescendingFrom(
     event: WritableStateEvent,
-    expectedHead: string,
+    boundCommit: string,
   ): Promise<{ commit: string; created: boolean }> {
     const existing = this.events.find((candidate) => candidate.event_id === event.event_id);
     if (existing !== undefined) {
@@ -232,9 +235,12 @@ class MemoryState implements StateAccess {
       }
       return Promise.resolve({ commit: this.head, created: false });
     }
-    if (expectedHead !== this.head) throw new GitHubStateError(409, "State moved");
+    if (boundCommit !== this.head && !this.headAncestors.has(boundCommit)) {
+      throw new StateLineageError();
+    }
     validateStateEvent(event);
     this.events.push(event);
+    this.headAncestors.add(this.head);
     this.head = "e".repeat(40);
     return Promise.resolve({ commit: this.head, created: true });
   }
@@ -1816,7 +1822,7 @@ describe("production intake lease smoke", () => {
     }
   });
 
-  it("fails closed after expiry and when the exact State head has moved", async () => {
+  it("fails closed after expiry and when State no longer descends from the binding", async () => {
     const env = await leasedEnvironment();
     const expiredState = new MemoryState();
     const expired = await handleRequest(request(), env, LIFECYCLE, {
@@ -1824,6 +1830,7 @@ describe("production intake lease smoke", () => {
       state: expiredState,
     });
     expect(expired.status).toBe(409);
+    await expect(expired.json()).resolves.toEqual({ error: "lease_not_effective" });
     expect(expiredState.events).toHaveLength(0);
 
     const ordinaryIntake = await handleRequest(
@@ -1835,14 +1842,49 @@ describe("production intake lease smoke", () => {
     expect(ordinaryIntake.status).toBe(503);
     await expect(ordinaryIntake.json()).resolves.toEqual({ error: "intake_disabled" });
 
-    const moved = new MemoryState();
-    moved.head = "f".repeat(40);
-    const drifted = await handleRequest(request(), env, LIFECYCLE, {
+    const diverged = new MemoryState();
+    diverged.head = "f".repeat(40);
+    const rejected = await handleRequest(request(), env, LIFECYCLE, {
       now: () => NOW_MS,
-      state: moved,
+      state: diverged,
     });
-    expect(drifted.status).toBe(503);
-    expect(moved.events).toHaveLength(0);
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toEqual({ error: "state_lineage_mismatch" });
+    expect(diverged.events).toHaveLength(0);
+  });
+
+  it("consumes the nonce after ordinary State writes advance past the binding", async () => {
+    const env = await leasedEnvironment();
+    const advanced = new MemoryState();
+    advanced.headAncestors.add(stateCommit);
+    advanced.head = "f".repeat(40);
+    const response = await handleRequest(request(), env, LIFECYCLE, {
+      now: () => NOW_MS,
+      state: advanced,
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "lease_smoke_consumed",
+      state_commit: "e".repeat(40),
+    });
+    expect(advanced.events).toHaveLength(1);
+  });
+
+  it("reports a disabled version as a closed not-effective response", async () => {
+    const env: RuntimeEnv = {
+      ...ENV,
+      DEPLOYED_COMMIT: targetCommit,
+      DEPLOYMENT_ENVIRONMENT: "production",
+      INTAKE_ENABLED: "false",
+      INTAKE_ENABLEMENT_MODE: "disabled",
+      READINESS_TOKEN: "readiness-secret",
+      STATE_REPOSITORY: "leanprover/lean-eval-state",
+    };
+    const state = new MemoryState();
+    const response = await handleRequest(request(), env, LIFECYCLE, { now: () => NOW_MS, state });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: "lease_not_effective" });
+    expect(state.events).toHaveLength(0);
   });
 });
 

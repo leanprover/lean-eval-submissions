@@ -117,9 +117,10 @@ whose exact controller commit/run/attempt, target commit, State commit, event,
 expiry, and nonce digest are closed bindings. Every intake request recomputes
 effective state, and the exact expiry boundary fails closed independently of
 Actions. The controller must smoke that exact active version, consume the
-one-use nonce by exact-head State CAS, and re-prove protected State before its
-final operation deploys the same reviewed code in durable mode without lease
-bindings. The separate recovery workflow is disable-only cleanup, not the
+one-use nonce by a non-forced State CAS on the bound commit or a fast-forward
+descendant of it, and re-prove protected State at a head containing that nonce
+before its final operation deploys the same reviewed code in durable mode
+without lease bindings. The separate recovery workflow is disable-only cleanup, not the
 lease safety boundary.
 
 The legacy GitHub Issue intake lane has been removed; `submission.yml` runs
