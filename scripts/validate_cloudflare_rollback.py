@@ -146,7 +146,7 @@ EVALUATION_V2_CALLBACK_DIGESTS = frozenset({
     "98826a79d06851f1442b48d4149a4d46727012a5fda39964c71025e6bb8a2905",
     "7bb069692fe5445e2e69d733f86208f286a5dd6bbdd60f38534812dccd8b5b2b",
     "f30b8ce832d69162c940c073dfc6ebc0e826f43f0deef4378fb3bc0d2c241742",
-    "0d62493fa2acc30a059d7b17d02fc3d110aa458127d9202640d25e8228bcea12",
+    "028be5609254bc92ca305c34c39700a19834b2e0f16694d92b008995f9a062fd",
 })
 STATE_CONTRACT_ROOT_KINDS = {
     "README.md": ("100644", "blob"),
@@ -1752,21 +1752,25 @@ def classify_production_state_readiness(
         and response.get("intake_enablement_mode") == "disabled"
         and response.get("intake_lease_expires_at") is None
     )
+    exact_state = (
+        response.get("status") == "state_writer_ready"
+        and response.get("environment") == "production"
+        and response.get("state_branch_protected") is True
+        and response.get("state_contract_verified") is True
+        and response.get("state_contract_commit") == expected_contract
+        and response.get("state_event_schema_sha256") == expected_schema
+        and isinstance(state_commit, str)
+        and COMMIT.fullmatch(state_commit) is not None
+    )
+    if not exact_state:
+        raise RollbackValidationError(
+            "production State readiness proof differs from the reviewed contract"
+        )
     if not disabled and _prior_enabled_intake(response):
-        # An edge still serving the version before the disabled deploy; the
-        # State proof itself is only accepted once the disabled one answers.
+        # An otherwise exact proof from an edge still serving the version
+        # before the disabled deploy; its State commit is not accepted.
         return None
-    if (
-        response.get("status") != "state_writer_ready"
-        or response.get("environment") != "production"
-        or not disabled
-        or response.get("state_branch_protected") is not True
-        or response.get("state_contract_verified") is not True
-        or response.get("state_contract_commit") != expected_contract
-        or response.get("state_event_schema_sha256") != expected_schema
-        or not isinstance(state_commit, str)
-        or COMMIT.fullmatch(state_commit) is None
-    ):
+    if not disabled:
         raise RollbackValidationError(
             "production State readiness proof differs from the reviewed contract"
         )

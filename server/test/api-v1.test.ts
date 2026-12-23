@@ -1883,6 +1883,21 @@ describe("production intake lease smoke", () => {
     expect(stateFetch).toHaveBeenCalled();
   });
 
+  it("reports a GitHub body read timeout as the closed retryable response", async () => {
+    const env = { ...(await leasedEnvironment()), ...(await stateAppEnv()) };
+    const stateFetch = vi.fn<GitHubFetch>(() => Promise.resolve(new Response(new ReadableStream({
+      pull(controller) {
+        controller.error(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      },
+    }), { status: 200, headers: { "content-type": "application/json" } })));
+    const response = await handleRequest(request(), env, LIFECYCLE, {
+      now: () => NOW_MS,
+      stateFetch,
+    });
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "state_unavailable" });
+  });
+
   it("reports a disabled version as a closed not-effective response", async () => {
     const env: RuntimeEnv = {
       ...ENV,

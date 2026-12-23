@@ -998,13 +998,24 @@ async function intakeLeaseSmoke(
   if (!exact || !env.INTAKE_LEASE_NONCE_DIGEST || !(await equalSecret(digest, env.INTAKE_LEASE_NONCE_DIGEST))) {
     return json({ error: "lease_binding_mismatch" }, 409);
   }
-  // The smoke is idempotent, so a rejected GitHub fetch (timeout or lost
-  // connection) is reported as the closed retryable State response.
+  // The smoke is idempotent, so a GitHub transport failure (timeout or lost
+  // connection, before or while reading the body) is reported as the closed
+  // retryable State response. Bodies are buffered so later parsing of a
+  // complete but malformed body still fails as before.
   const baseFetch = dependencies.stateFetch ?? timedGitHubFetch;
-  const ledger = state(env, dependencies, (input, init) =>
-    baseFetch(input, init).catch(() => {
+  const ledger = state(env, dependencies, async (input, init) => {
+    try {
+      const response = await baseFetch(input, init);
+      const body = await response.arrayBuffer();
+      return new Response(body.byteLength === 0 ? null : body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    } catch {
       throw new GitHubStateError(503, "State transport unavailable");
-    }));
+    }
+  });
   if (!ledger.appendEventDescendingFrom) {
     throw new GitHubStateError(503, "bound State append unavailable");
   }

@@ -324,6 +324,12 @@ class ProductionConvergenceClassificationTests(unittest.TestCase):
             dict(leased, intake_lease_expires_at=None),
             dict(durable, intake_enablement_mode="invalid"),
             dict(self.readiness(), intake_enabled=True),
+            dict(durable, state_branch_protected=False),
+            dict(durable, state_contract_verified=False),
+            dict(durable, state_contract_commit="f" * 40),
+            dict(leased, state_event_schema_sha256="f" * 64),
+            dict(leased, status="not_ready"),
+            dict(leased, state_commit="not-a-commit"),
         ):
             with self.subTest(corrupt=corrupt), self.assertRaisesRegex(
                 rollback.RollbackValidationError, "differs from the reviewed contract"
