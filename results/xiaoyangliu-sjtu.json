@@ -2372,6 +2372,27 @@
         "ref": "4474a302ba35355cb6c65bb5d6f1ffcf694c8499",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-23T15:09:53Z",
+      "benchmark_commit": "a9f374884eab46a1eefa067b312341de39a6b6d2",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a2e6-9c41-70fb-9349-87e1b901e055"
+      },
+      "problem_id": "milnor_exotic_sphere_seven",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_8ab60fcd8520e6ad422d8ed1fd0e57bc036d59075d617df96a0d7f93191bec87",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "72d038d566903f88f583e12449f0d0559587e9a8",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
