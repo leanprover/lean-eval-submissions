@@ -2330,6 +2330,27 @@
         "ref": "3327226ce57a067d1954468553324c4a55681032",
         "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
       }
+    },
+    {
+      "accepted_at": "2026-12-23T07:06:33Z",
+      "benchmark_commit": "a9f374884eab46a1eefa067b312341de39a6b6d2",
+      "declared_model": "Forge",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a11b-0fb9-7b52-8db6-861225c4e652"
+      },
+      "problem_id": "two_ninety_theorem",
+      "production_metadata": {
+        "notes": "Forge is an agentic workflow primarily powered by DeepSeek-V4-Flash."
+      },
+      "result_id": "r2_f5f9044152765a800dff2608fdb5f5bc520a711231fe1476b8b0fdfa791d92a3",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "92f2db67b65fff55f7a7c3775f6658deece2f914",
+        "repo": "XiaoyangLiu-sjtu/forge-leaneval-submissions"
+      }
     }
   ],
   "schema_version": 2,
