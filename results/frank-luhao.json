@@ -56,6 +56,25 @@
         "ref": "128b284391e9f632c23393983f3832992f8871c1",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-24T14:56:57Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a868-b0b9-7cc0-8d12-e90993c7b69c"
+      },
+      "problem_id": "annals_dirichlet_weyl_bound",
+      "production_metadata": {},
+      "result_id": "r2_ff79495c9b56dfae7f07ea5d96bdea8410f43a8511acb7e32964f589be95467b",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "19645d880bf9cb9b36c7c66bb4a8b1c89de011d7",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
