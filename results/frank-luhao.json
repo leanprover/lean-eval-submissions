@@ -37,6 +37,25 @@
         "ref": "a29bf40a873de0c1d981ed3b1784446be4cad2c7",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-24T04:03:01Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a61e-7299-76c4-9c22-5994dce55743"
+      },
+      "problem_id": "shafarevich_solvable_galois",
+      "production_metadata": {},
+      "result_id": "r2_0f1883326a4b6831e6bd4294225fd0d129fee66513bf7b2f5be24be60a59221c",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "128b284391e9f632c23393983f3832992f8871c1",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
