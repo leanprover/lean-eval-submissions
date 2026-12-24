@@ -43,6 +43,28 @@
         "ref": "da4783b3a80934993eccf9b58d91c58d72685158",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-24T14:22:06Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a855-a1d1-7bfd-8053-8ef998e59a91"
+      },
+      "problem_id": "klartag_packing",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_f75128eb0587e5bfaa8b62fc1e46f8505f7175c0bbfced43b48baba57595ff33",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "da4783b3a80934993eccf9b58d91c58d72685158",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
