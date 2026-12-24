@@ -1,0 +1,28 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-24T12:48:50Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2a807-b881-7c4d-a5bb-a4ed88e4c7ef"
+      },
+      "problem_id": "annals_algebraic_integers",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_c238f9059fd069b6942a5271ec2c3d523abae7c000a01e972b50b87730490c7a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "da4783b3a80934993eccf9b58d91c58d72685158",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "assistentus"
+}
