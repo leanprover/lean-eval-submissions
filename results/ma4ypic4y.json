@@ -2046,6 +2046,31 @@
         "ref": "5401fa55b5acc57ee8735f4e06bb1215a2802289",
         "repo": "ma4ypic4y/lean-eval-top1"
       }
+    },
+    {
+      "accepted_at": "2026-12-25T23:58:00Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "GenProof",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2af90-eb81-7bd2-9131-75000bee8937"
+      },
+      "problem_id": "bigelow_krammer_braid_linearity",
+      "production_metadata": {
+        "component_models": [
+          "Claude Opus 5.6"
+        ],
+        "credit_identity": "GenProof",
+        "notes": "Claude Opus 5.6 agents worked from a four-step plan. The proof follows Krammer with a key argument in the style of Hu00e9e (2009)."
+      },
+      "result_id": "r2_84b1f74f0616ad18f21a8fd84af8204890c63f23bc81fcd2e7f3f873192afd9a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "805a94f32be6547e5784c361a663f3b208a0029b",
+        "repo": "ma4ypic4y/lean-eval-top1"
+      }
     }
   ],
   "schema_version": 2,
