@@ -2071,6 +2071,31 @@
         "ref": "805a94f32be6547e5784c361a663f3b208a0029b",
         "repo": "ma4ypic4y/lean-eval-top1"
       }
+    },
+    {
+      "accepted_at": "2026-12-25T23:58:38Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "GenProof",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2af91-d1f9-7ee4-9ddf-4f37e0995f27"
+      },
+      "problem_id": "torunczyk_hilbert_space",
+      "production_metadata": {
+        "component_models": [
+          "Claude Opus 5.6"
+        ],
+        "credit_identity": "GenProof",
+        "notes": "Claude Opus 5.6 agents formalized the Hilbert space characterization following Toruńczyk, including the 1985 correction."
+      },
+      "result_id": "r2_29af85710744506d3aa7b77571d267b626c383a6938c3055fddc85da6849cb26",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "9d488c1ef4cd155359e369d11645e58d61ba6ae5",
+        "repo": "ma4ypic4y/lean-eval-top1"
+      }
     }
   ],
   "schema_version": 2,
