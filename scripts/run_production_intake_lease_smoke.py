@@ -22,6 +22,27 @@ PRODUCTION_ORIGIN = "https://lean-eval-submission-server.lean-eval.workers.dev"
 FINALIZATION_MARGIN_SECONDS = 240
 REQUEST_TIMEOUT_SECONDS = 20
 DEFAULT_POLL_SECONDS = 5.0
+# Cloudflare serves a new Worker version from every edge only after a short
+# rollout. Until then a request may still reach the disabled provisional
+# version or an older lease, so their closed refusals are retried this long.
+PROPAGATION_WINDOW_SECONDS = 120
+PROPAGATION_REFUSALS = {
+    (404, "not_found"),
+    (409, "lease_binding_mismatch"),
+    (409, "lease_not_effective"),
+}
+# Closed error codes that may be named in logs. Anything else is reported as
+# "unrecognized"; response bodies, nonces and tokens are never printed.
+LOGGABLE_ERRORS = {
+    "idempotency_conflict",
+    "internal_error",
+    "invalid_request",
+    "lease_binding_mismatch",
+    "lease_not_effective",
+    "not_found",
+    "state_lineage_mismatch",
+    "state_unavailable",
+}
 MAX_RESPONSE_BYTES = 16 * 1024
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -69,6 +90,10 @@ class LeaseSmokeFailure(RuntimeError):
 
 class LeaseSmokeRetryable(LeaseSmokeFailure):
     """One source-free transient response may be retried inside the lease."""
+
+
+class StateHeadAdvanced(LeaseSmokeRetryable):
+    """State moved past the consumed nonce; re-read it at the current head."""
 
 
 class RequestDeadlineExpired(TimeoutError):
@@ -206,20 +231,42 @@ def validate_request(value: dict[str, object], expected_expires_at: int) -> None
         raise LeaseSmokeFailure("lease smoke request did not bind the expected lease")
 
 
+def error_category(body: dict[str, object]) -> str:
+    error = body.get("error")
+    if isinstance(error, str) and error in LOGGABLE_ERRORS:
+        return error
+    return "unrecognized"
+
+
 def classify_smoke(
     status: int,
     value: object,
     expected_expires_at: int,
+    *,
+    propagation_open: bool = False,
 ) -> tuple[dict[str, object], str]:
     body = require_object(value, "lease smoke response")
     if status == 503:
         if set(body) == {"error"} and body.get("error") == "state_unavailable":
             raise LeaseSmokeRetryable("State append is temporarily unavailable")
         raise LeaseSmokeFailure("lease smoke 503 was not the closed retryable response")
-    if status != 200 or set(body) != SMOKE_FIELDS:
+    if status != 200:
+        category = error_category(body)
+        if set(body) == {"error"} and (status, category) in PROPAGATION_REFUSALS:
+            if propagation_open:
+                raise LeaseSmokeRetryable(
+                    f"lease smoke was refused ({category}, HTTP {status}); "
+                    "the leased version may not have reached this edge yet"
+                )
+            raise LeaseSmokeFailure(
+                f"lease smoke was still refused after the propagation window "
+                f"({category}, HTTP {status})"
+            )
         raise LeaseSmokeFailure(
-            f"lease smoke returned a non-retryable HTTP response ({status})"
+            f"lease smoke returned a non-retryable HTTP response ({category}, HTTP {status})"
         )
+    if set(body) != SMOKE_FIELDS:
+        raise LeaseSmokeFailure("lease smoke success response was not a closed document")
     state_commit = body.get("state_commit")
     if (
         body.get("status")
@@ -280,7 +327,9 @@ def classify_readiness(
     if not exact_lease:
         raise LeaseSmokeRetryable("post-smoke leased deployment has not converged")
     if state_commit != expected_state_commit:
-        raise LeaseSmokeRetryable("post-smoke State head has not converged")
+        raise StateHeadAdvanced(
+            "post-smoke State head differs from the consumed-nonce head (state_head_advanced)"
+        )
     return body
 
 
@@ -298,12 +347,13 @@ def retry_pause(
     deadline: int,
     poll_seconds: float,
     phase: str,
+    reason: str,
 ) -> None:
     if clock() + poll_seconds + REQUEST_TIMEOUT_SECONDS > deadline:
         raise LeaseSmokeFailure(
             f"{phase} did not converge before the lease finalization margin"
         )
-    print(f"{phase} retryable; waiting inside the bounded lease", file=sys.stderr)
+    print(f"{phase} retryable ({reason}); waiting inside the bounded lease", file=sys.stderr)
     sleeper(poll_seconds)
 
 
@@ -341,60 +391,80 @@ def run(
         raise LeaseSmokeFailure("READINESS_TOKEN length is outside the closed bound")
     deadline = args.expected_expires_at - FINALIZATION_MARGIN_SECONDS
     transport = opener() if client is None else client
+    propagation_closes: float | None = None
+    consumed = False
 
-    while True:
-        require_attempt_window(clock(), deadline)
-        try:
-            status, response = request_json(
-                transport,
-                "/internal/v1/intake-lease-smoke",
-                token,
-                request,
-                timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-            )
-            smoke, state_commit = classify_smoke(
-                status, response, args.expected_expires_at
-            )
-        except LeaseSmokeRetryable:
-            retry_pause(
-                clock=clock,
-                sleeper=sleeper,
-                deadline=deadline,
-                poll_seconds=args.poll_seconds,
-                phase="production intake lease smoke",
-            )
-            continue
-        require_attempt_window(clock(), deadline)
-        break
+    def pause(phase: str, error: LeaseSmokeRetryable) -> None:
+        retry_pause(
+            clock=clock,
+            sleeper=sleeper,
+            deadline=deadline,
+            poll_seconds=args.poll_seconds,
+            phase=phase,
+            reason=str(error),
+        )
 
+    # The smoke and the readiness proof must name the same State head. Other
+    # writers may advance State between the two requests; the smoke is
+    # idempotent, so it is re-read at the new head until both agree.
     while True:
-        require_attempt_window(clock(), deadline)
+        while True:
+            attempt_started = clock()
+            require_attempt_window(attempt_started, deadline)
+            if propagation_closes is None:
+                propagation_closes = attempt_started + PROPAGATION_WINDOW_SECONDS
+            try:
+                status, response = request_json(
+                    transport,
+                    "/internal/v1/intake-lease-smoke",
+                    token,
+                    request,
+                    timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+                )
+                smoke, state_commit = classify_smoke(
+                    status,
+                    response,
+                    args.expected_expires_at,
+                    propagation_open=attempt_started < propagation_closes,
+                )
+            except LeaseSmokeRetryable as error:
+                pause("production intake lease smoke", error)
+                continue
+            require_attempt_window(clock(), deadline)
+            break
+        if consumed and smoke.get("status") != "lease_smoke_already_consumed":
+            raise LeaseSmokeFailure("the consumed lease nonce was absent from the current State head")
+        consumed = True
+
         try:
-            status, response = request_json(
-                transport,
-                "/readyz",
-                token,
-                None,
-                timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-            )
-            proof = classify_readiness(
-                status,
-                response,
-                args.expected_expires_at,
-                state_commit,
-                args.expected_contract,
-                args.expected_schema,
-            )
-        except LeaseSmokeRetryable:
-            retry_pause(
-                clock=clock,
-                sleeper=sleeper,
-                deadline=deadline,
-                poll_seconds=args.poll_seconds,
-                phase="post-smoke State readiness",
-            )
+            while True:
+                require_attempt_window(clock(), deadline)
+                try:
+                    status, response = request_json(
+                        transport,
+                        "/readyz",
+                        token,
+                        None,
+                        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+                    )
+                    proof = classify_readiness(
+                        status,
+                        response,
+                        args.expected_expires_at,
+                        state_commit,
+                        args.expected_contract,
+                        args.expected_schema,
+                    )
+                except StateHeadAdvanced:
+                    raise
+                except LeaseSmokeRetryable as error:
+                    pause("post-smoke State readiness", error)
+                    continue
+                require_attempt_window(clock(), deadline)
+                break
+        except StateHeadAdvanced as error:
+            pause("post-smoke State readiness", error)
             continue
-        require_attempt_window(clock(), deadline)
         break
 
     for path, value, label in (

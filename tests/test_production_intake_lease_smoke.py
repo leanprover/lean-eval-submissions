@@ -92,6 +92,7 @@ class ProductionIntakeLeaseSmokeTests(unittest.TestCase):
             (503, {"error": "state_unavailable"}),
             (200, self.smoke(status="lease_smoke_already_consumed")),
             (200, self.readiness(state_commit="f" * 40)),
+            (200, self.smoke(status="lease_smoke_already_consumed")),
             (503, {"status": "not_ready", "reason": "state_unavailable"}),
             (200, self.readiness()),
         ]
@@ -111,13 +112,14 @@ class ProductionIntakeLeaseSmokeTests(unittest.TestCase):
                 )
             self.assertEqual(consumed, self.smoke(status="lease_smoke_already_consumed"))
             self.assertEqual(proof, self.readiness())
-            self.assertEqual(request.call_count, 5)
+            self.assertEqual(request.call_count, 6)
             self.assertEqual(
                 [call.args[1] for call in request.call_args_list],
                 [
                     "/internal/v1/intake-lease-smoke",
                     "/internal/v1/intake-lease-smoke",
                     "/readyz",
+                    "/internal/v1/intake-lease-smoke",
                     "/readyz",
                     "/readyz",
                 ],
@@ -306,7 +308,12 @@ class ProductionIntakeLeaseSmokeTests(unittest.TestCase):
 
     def test_nontransient_or_nonclosed_responses_fail_once_without_leaking_body(self) -> None:
         hostile = {"error": "state_unavailable", "detail": "private upstream detail"}
-        for status, body in ((503, hostile), (409, {"error": "lease_binding_mismatch"})):
+        for status, body in (
+            (503, hostile),
+            (409, {"error": "state_lineage_mismatch"}),
+            (409, {"error": "idempotency_conflict"}),
+            (409, {"error": "lease_not_effective", "detail": "private upstream detail"}),
+        ):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as temporary:
                 args = self.args(pathlib.Path(temporary))
                 with (
@@ -322,6 +329,123 @@ class ProductionIntakeLeaseSmokeTests(unittest.TestCase):
                 self.assertNotIn("private upstream detail", stderr.getvalue())
                 self.assertFalse(args.response_output.exists())
                 self.assertFalse(args.state_proof_output.exists())
+
+    def run_with(
+        self,
+        responses: list[object],
+        *,
+        clock: object = None,
+    ) -> tuple[mock.Mock, mock.Mock, str, types.SimpleNamespace, object]:
+        """Run the smoke against queued responses; return mocks, stderr and outcome."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        args = self.args(pathlib.Path(temporary.name))
+        outcome: object
+        with (
+            mock.patch.object(SMOKE, "request_json", side_effect=responses) as request,
+            mock.patch.dict(SMOKE.os.environ, {"READINESS_TOKEN": TOKEN}),
+            mock.patch.object(SMOKE.time, "sleep") as sleep,
+            redirect_stderr(io.StringIO()) as stderr,
+        ):
+            try:
+                outcome = SMOKE.run(
+                    args,
+                    client=mock.sentinel.client,
+                    clock=(lambda: 1_000) if clock is None else clock,
+                    sleeper=sleep,
+                )
+            except SMOKE.LeaseSmokeFailure as error:
+                outcome = error
+        return request, sleep, stderr.getvalue(), args, outcome
+
+    def test_retries_refusals_from_a_not_yet_propagated_version(self) -> None:
+        # Shape of the first 2026-12-22 failure: the POST reached an edge still
+        # serving the disabled provisional version moments after the deploy.
+        responses = [
+            (409, {"error": "lease_not_effective"}),
+            (409, {"error": "lease_binding_mismatch"}),
+            (404, {"error": "not_found"}),
+            (200, self.smoke()),
+            (200, self.readiness()),
+        ]
+        request, sleep, stderr, args, outcome = self.run_with(responses)
+        self.assertEqual(outcome, (self.smoke(), self.readiness()))
+        self.assertEqual(request.call_count, 5)
+        self.assertEqual(sleep.call_count, 3)
+        self.assertIn("(lease_not_effective, HTTP 409)", stderr)
+        self.assertIn("(lease_binding_mismatch, HTTP 409)", stderr)
+        self.assertIn("(not_found, HTTP 404)", stderr)
+        self.assertNotIn(str(self.request()["nonce"]), stderr)
+        self.assertTrue(args.response_output.exists())
+
+    def test_propagation_refusals_become_final_after_the_window(self) -> None:
+        for body, status in (
+            ({"error": "lease_binding_mismatch"}, 409),
+            ({"error": "lease_not_effective"}, 409),
+            ({"error": "not_found"}, 404),
+        ):
+            with self.subTest(body=body):
+                late = 1_000 + SMOKE.PROPAGATION_WINDOW_SECONDS
+                request, sleep, stderr, args, outcome = self.run_with(
+                    [(409, {"error": "lease_not_effective"}), (status, body)],
+                    clock=mock.Mock(side_effect=[1_000, 1_000, late, late]),
+                )
+                self.assertIsInstance(outcome, SMOKE.LeaseSmokeFailure)
+                self.assertIn("after the propagation window", str(outcome))
+                self.assertIn(str(body["error"]), str(outcome))
+                self.assertEqual(request.call_count, 2)
+                sleep.assert_called_once_with(5.0)
+                self.assertFalse(args.response_output.exists())
+
+    def test_rereads_the_consumed_nonce_when_state_advances_before_readiness(self) -> None:
+        # Ordinary submission traffic may write State between the smoke and
+        # its readiness proof; the pair must still name one exact head.
+        advanced = "f" * 40
+        already = self.smoke(status="lease_smoke_already_consumed")
+        already["state_commit"] = advanced
+        responses = [
+            (200, self.smoke()),
+            (200, self.readiness(state_commit=advanced)),
+            (200, already),
+            (200, self.readiness(state_commit=advanced)),
+        ]
+        request, sleep, stderr, args, outcome = self.run_with(responses)
+        self.assertEqual(outcome, (already, self.readiness(state_commit=advanced)))
+        self.assertEqual(request.call_count, 4)
+        sleep.assert_called_once_with(5.0)
+        self.assertIn("state_head_advanced", stderr)
+        self.assertEqual(
+            json.loads(args.response_output.read_text(encoding="utf-8")), already
+        )
+
+    def test_reread_must_find_the_already_consumed_nonce(self) -> None:
+        responses = [
+            (200, self.smoke()),
+            (200, self.readiness(state_commit="f" * 40)),
+            (200, self.smoke()),
+        ]
+        request, _sleep, _stderr, args, outcome = self.run_with(responses)
+        self.assertIsInstance(outcome, SMOKE.LeaseSmokeFailure)
+        self.assertIn("absent from the current State head", str(outcome))
+        self.assertEqual(request.call_count, 3)
+        self.assertFalse(args.response_output.exists())
+
+    def test_state_lineage_mismatch_is_final_and_named(self) -> None:
+        request, sleep, _stderr, _args, outcome = self.run_with(
+            [(409, {"error": "state_lineage_mismatch"})]
+        )
+        self.assertIsInstance(outcome, SMOKE.LeaseSmokeFailure)
+        self.assertIn("(state_lineage_mismatch, HTTP 409)", str(outcome))
+        self.assertEqual(request.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_unknown_error_codes_are_not_echoed(self) -> None:
+        _request, _sleep, _stderr, _args, outcome = self.run_with(
+            [(409, {"error": "private-upstream-code"})]
+        )
+        self.assertIsInstance(outcome, SMOKE.LeaseSmokeFailure)
+        self.assertIn("unrecognized", str(outcome))
+        self.assertNotIn("private-upstream-code", str(outcome))
 
     def test_stops_before_an_http_attempt_can_spend_the_240_second_margin(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

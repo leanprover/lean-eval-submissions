@@ -111,9 +111,13 @@ Production enablement first deploys a finite `leased` configuration bound to
 the exact controller commit/run/attempt, target commit, State commit, event,
 and nonce digest. Every public API request recomputes effective state and fails
 closed at the exact expiry second even if rollout automation disappears. The
-authenticated lease smoke consumes the nonce by an exact-head State CAS; its
-event is deterministic so a committed response loss is idempotently
-recoverable. Only after that proof may protected deployment make a final
+authenticated lease smoke consumes the nonce by a non-forced State CAS on a
+head that is the bound State commit or a fast-forward descendant of it, so
+ordinary State writes after the binding do not block it while a rewritten or
+diverged lineage fails closed as `state_lineage_mismatch`. Its event is
+deterministic so a committed response loss is idempotently recoverable, and
+the controller pairs the smoke with a protected-State readiness proof naming
+the same head that contains the consumed nonce. Only after that proof may protected deployment make a final
 `durable` deployment with all lease bindings absent. Tracked configuration may
 contain only closed `disabled` or `durable` mode; lease material is generated
 ephemerally by the controller and is never committed.

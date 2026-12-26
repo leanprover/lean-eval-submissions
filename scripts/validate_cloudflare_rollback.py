@@ -146,6 +146,7 @@ EVALUATION_V2_CALLBACK_DIGESTS = frozenset({
     "98826a79d06851f1442b48d4149a4d46727012a5fda39964c71025e6bb8a2905",
     "7bb069692fe5445e2e69d733f86208f286a5dd6bbdd60f38534812dccd8b5b2b",
     "f30b8ce832d69162c940c073dfc6ebc0e826f43f0deef4378fb3bc0d2c241742",
+    "028be5609254bc92ca305c34c39700a19834b2e0f16694d92b008995f9a062fd",
 })
 STATE_CONTRACT_ROOT_KINDS = {
     "README.md": ("100644", "blob"),
@@ -1686,6 +1687,21 @@ def validate_health(
         raise RollbackValidationError(f"{component} health differs: {wrong}")
 
 
+def _prior_enabled_intake(response: dict[str, Any]) -> bool:
+    """Recognize the closed durable or leased intake fields of a prior version."""
+    configured = response.get("intake_configured_enabled")
+    effective = response.get("intake_effective_enabled")
+    expiry = response.get("intake_lease_expires_at")
+    if configured is not True or type(effective) is not bool:
+        return False
+    if response.get("intake_enabled") is not effective:
+        return False
+    mode = response.get("intake_enablement_mode")
+    if mode == "durable":
+        return effective is True and expiry is None
+    return mode == "leased" and type(expiry) is int and expiry > 0
+
+
 def classify_production_state_readiness(
     response: dict[str, Any],
     http_status: int,
@@ -1729,21 +1745,32 @@ def classify_production_state_readiness(
             "production State readiness proof is not a closed document"
         )
     state_commit = response.get("state_commit")
-    if (
-        response.get("status") != "state_writer_ready"
-        or response.get("environment") != "production"
-        or response.get("intake_configured_enabled") is not False
-        or response.get("intake_effective_enabled") is not False
-        or response.get("intake_enabled") is not False
-        or response.get("intake_enablement_mode") != "disabled"
-        or response.get("intake_lease_expires_at") is not None
-        or response.get("state_branch_protected") is not True
-        or response.get("state_contract_verified") is not True
-        or response.get("state_contract_commit") != expected_contract
-        or response.get("state_event_schema_sha256") != expected_schema
-        or not isinstance(state_commit, str)
-        or COMMIT.fullmatch(state_commit) is None
-    ):
+    disabled = (
+        response.get("intake_configured_enabled") is False
+        and response.get("intake_effective_enabled") is False
+        and response.get("intake_enabled") is False
+        and response.get("intake_enablement_mode") == "disabled"
+        and response.get("intake_lease_expires_at") is None
+    )
+    exact_state = (
+        response.get("status") == "state_writer_ready"
+        and response.get("environment") == "production"
+        and response.get("state_branch_protected") is True
+        and response.get("state_contract_verified") is True
+        and response.get("state_contract_commit") == expected_contract
+        and response.get("state_event_schema_sha256") == expected_schema
+        and isinstance(state_commit, str)
+        and COMMIT.fullmatch(state_commit) is not None
+    )
+    if not exact_state:
+        raise RollbackValidationError(
+            "production State readiness proof differs from the reviewed contract"
+        )
+    if not disabled and _prior_enabled_intake(response):
+        # An otherwise exact proof from an edge still serving the version
+        # before the disabled deploy; its State commit is not accepted.
+        return None
+    if not disabled:
         raise RollbackValidationError(
             "production State readiness proof differs from the reviewed contract"
         )
