@@ -2096,6 +2096,31 @@
         "ref": "9d488c1ef4cd155359e369d11645e58d61ba6ae5",
         "repo": "ma4ypic4y/lean-eval-top1"
       }
+    },
+    {
+      "accepted_at": "2026-12-26T00:14:15Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "GenProof",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2af92-f309-78c6-a7d1-67d407793531"
+      },
+      "problem_id": "torunczyk_hilbert_cube",
+      "production_metadata": {
+        "component_models": [
+          "Claude Opus 5.6"
+        ],
+        "credit_identity": "GenProof",
+        "notes": "The construction adapts the compact case of Dijkstra, Levin and van Mill (arXiv:1309.7491) and reuses the Bing shrinking criterion from our Hilbert space formalization."
+      },
+      "result_id": "r2_daf504717d19eeb6f6b493c38e88bc4826a6d3d92a06a5f51e407ad03195ea16",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "e514c2ea084248d285f93477d21d179259afff19",
+        "repo": "ma4ypic4y/lean-eval-top1"
+      }
     }
   ],
   "schema_version": 2,
