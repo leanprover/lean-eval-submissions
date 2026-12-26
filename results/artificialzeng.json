@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-26T07:15:53Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "Gemini 4 Neon, OpenAI Codex, Claude, DeepSeek",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b0aa-ac69-7967-b9a8-f381c758568b"
+      },
+      "problem_id": "poincare_4d_topological",
+      "production_metadata": {},
+      "result_id": "r2_e5813248c06ecfb2857bf275c0c5d53c39d8f9b3e1cc4ea457d3730cad28a9df",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "9b90859449fa2c7ce590fab794d63c5e2828c732",
+        "repo": "ArtificialZeng/4D-topological-Poincare-lean-eval"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "artificialzeng"
+}
