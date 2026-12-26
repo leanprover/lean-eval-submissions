@@ -75,6 +75,25 @@
         "ref": "19645d880bf9cb9b36c7c66bb4a8b1c89de011d7",
         "repo": "Fernadoo/lean-eval-private"
       }
+    },
+    {
+      "accepted_at": "2026-12-26T15:39:24Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Infinigence AI",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b2e6-fc21-7d16-b800-7c05c1244ff5"
+      },
+      "problem_id": "unbounded_denominators",
+      "production_metadata": {},
+      "result_id": "r2_9e98d85267636c408214073ea622a19a75cf0c0be019711424aa7e1eb4124419",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "41413096ca0baeffd14c91e8e9682f2d85f112f4",
+        "repo": "Fernadoo/lean-eval-private"
+      }
     }
   ],
   "schema_version": 2,
