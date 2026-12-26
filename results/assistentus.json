@@ -241,6 +241,28 @@
         "ref": "a27fc6266197ebe1998693a6cc4c40623d31db10",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-26T20:58:11Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b412-7c01-7dcc-a6f7-b4182d661df4"
+      },
+      "problem_id": "annals_flat_littlewood_poly",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_daa420a085cf4d1dbe4717a281ba79ee47eb1f196138ec2ee3d242bacc85fabb",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "39277e50dbf5dbc1df0a6243dd294ca0897df450",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
