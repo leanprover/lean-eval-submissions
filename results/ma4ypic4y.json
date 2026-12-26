@@ -2121,6 +2121,31 @@
         "ref": "e514c2ea084248d285f93477d21d179259afff19",
         "repo": "ma4ypic4y/lean-eval-top1"
       }
+    },
+    {
+      "accepted_at": "2026-12-26T00:14:21Z",
+      "benchmark_commit": "f5593c4cd205f13137c977037708e8f87f338f3f",
+      "declared_model": "GenProof",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2af92-8d79-7d28-b794-96ac01e1b6dc"
+      },
+      "problem_id": "dobrowolski_torunczyk_ar_group",
+      "production_metadata": {
+        "component_models": [
+          "Claude Opus 5.6"
+        ],
+        "credit_identity": "GenProof",
+        "notes": "This formalization includes the GenProof proof of torunczyk_hilbert_space and derives the group result from it."
+      },
+      "result_id": "r2_9f0d3447c57df977d7bbf083206edafd29cd8344ca48fe59950afa113ea354bc",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "a7cc8fc0d0d3f169ccc12c073af4b1366bccd1ad",
+        "repo": "ma4ypic4y/lean-eval-top1"
+      }
     }
   ],
   "schema_version": 2,
