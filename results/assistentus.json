@@ -351,6 +351,28 @@
         "ref": "adc3c76bcaecda5ec092d2ed198932da9f32fddb",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-27T01:38:51Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b514-e459-7e23-aeab-2210ff195f57"
+      },
+      "problem_id": "annals_periodic_tiling_conjecture",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_c07db6b649dcb8e9a75a438bfbb6bbee2402173f07abdf79013e8a77313d9826",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "dce2504a6a9a5028b3a10a860444c9daec38faa0",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
