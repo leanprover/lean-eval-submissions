@@ -1,0 +1,8 @@
+{
+  "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+  "result_id": "r2_c5b6e48a01d9c9eb41955f1d6b77236d460802bafce744b6aff3aad4e8cdb9ea",
+  "run_attempt": 1,
+  "run_id": 52169338140,
+  "schema_version": 1,
+  "toolchain": "leanprover/lean4:v4.36.0"
+}
