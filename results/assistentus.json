@@ -791,6 +791,28 @@
         "ref": "4854999dc4c36464ed75afe2caee355003b8b14d",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-27T21:56:48Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b96c-dc69-7d11-a17d-d8af9cc96a9c"
+      },
+      "problem_id": "hadwiger",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_3acd136eec264ce517f4436e6121b7540c9bed05dd79fbe911307c1572dbf131",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "f694b0bf45551950c882b0161871575aa22a75c2",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
