@@ -659,6 +659,28 @@
         "ref": "626bf548892b50eb72ded04a1c4c35f20f3a8d50",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-27T18:06:23Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b891-8be1-7300-b7f0-65d1244a6a0b"
+      },
+      "problem_id": "sphere_theorem_topological",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_43dfc8bb46254773e772f5b2e9ee3716015247a9ff62294d3b3807e4441493fe",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "2670ff364248ddeb1b511b67208450b880a75562",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
