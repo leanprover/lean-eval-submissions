@@ -549,6 +549,28 @@
         "ref": "d441e2901faef1646202ee3baf1712ac8997c4f7",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-27T11:26:06Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b71c-e571-7249-9465-af9982824537"
+      },
+      "problem_id": "fermat_last_theorem",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_d4ba5e92e9b7d71980527369f7769039d3bdadc0530a69f124c9f1cdd136541a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "7e3e23e202855ea3f34dcb0ff8ba09198ae95181",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
