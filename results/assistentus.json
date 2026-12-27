@@ -681,6 +681,28 @@
         "ref": "2670ff364248ddeb1b511b67208450b880a75562",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-27T18:14:15Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2b8a0-7061-7a9c-aeb2-ccf85022738d"
+      },
+      "problem_id": "poincare_high_dim_topological",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_2db4b020496893c2640b149fe50dd0f7f0e64b58f71004046215e77fe8138d6c",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "889197974f4dc33a2c957326b008fc083c77919b",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
