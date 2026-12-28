@@ -813,6 +813,28 @@
         "ref": "f694b0bf45551950c882b0161871575aa22a75c2",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-28T04:30:45Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2bad3-1389-7947-a670-87726b63392b"
+      },
+      "problem_id": "annals_viscosity_solutions",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_7b643dfd4267c34b1dd4b8a5aff99d11267c1bea06c5e852263ad4636e94224b",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "c7d9015f0e91abf67312833038770c8485a81604",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
