@@ -967,6 +967,28 @@
         "ref": "6981b6d44143e67020c7bcc8f6b89d93c5e7213a",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-28T13:04:46Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2bc9f-8a71-78f7-bcc2-a511eab2bce3"
+      },
+      "problem_id": "chen_theorem",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_c709dd5d1ef45d40724178c5a263484afa0eb03a4b601ab09e0795060f7acb7d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "69494a0edb983d599bf08eee3a85f39a4b7cc4d5",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
