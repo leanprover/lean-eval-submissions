@@ -835,6 +835,28 @@
         "ref": "c7d9015f0e91abf67312833038770c8485a81604",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-28T05:22:54Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2bb01-5361-795a-892b-d514756927b7"
+      },
+      "problem_id": "annals_van_der_waerden_conjecture",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_1d46e38f528050ff27a387ee6520e54d0f21790c1b45f51c9de02b2848a14124",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "eef83f786c8305fbd74811ac41e4d56ad912a105",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
