@@ -923,6 +923,28 @@
         "ref": "9355aa58fa173448d6b5a5285ffdbc5bef1ef7ac",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-28T10:30:27Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2bc1b-1c19-7dc8-96a4-bbfa847aa683"
+      },
+      "problem_id": "annals_rectangular_peg_problem",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_164e40a9fa82a1cdeb0ff1acfb835d09d55d100b58954449e408a2ca2be8a2f7",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "10a27032bbf5464506a618c3cb9e051e31ac47a0",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
