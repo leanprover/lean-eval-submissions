@@ -989,6 +989,28 @@
         "ref": "69494a0edb983d599bf08eee3a85f39a4b7cc4d5",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T03:31:41Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2bf43-65f9-7584-863a-929f2b5c686d"
+      },
+      "problem_id": "zhang_bounded_prime_gaps",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_f834dfae31f5e1bc18c6aacf9a955649109e0e87075355af9c9276555fa91644",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "20879b28fd183a886fe99025048ab543841f9424",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
