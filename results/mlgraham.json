@@ -1124,6 +1124,25 @@
         "ref": "270b3358a135f64a6688636660c07772e8db0173",
         "repo": "mlgraham/lean-eval-klartag-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T07:11:55Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c096-3071-7805-aaa3-4576c174d012"
+      },
+      "problem_id": "ivan_jaffe_diamond_saturation",
+      "production_metadata": {},
+      "result_id": "r2_aae5b9e166018bbbc9e36d201158ed59fc0c956bda57631b9f3f9831b487d155",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "959ae813ea0208ef87cdcb77afb214ed3d31ab5f",
+        "repo": "mlgraham/lean-eval-diamond-submission"
+      }
     }
   ],
   "schema_version": 2,
