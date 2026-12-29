@@ -189,6 +189,25 @@
         "ref": "b4b6c7b6ed5e248ebd9b9c07797dfbdaae47ca19",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T11:39:20Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c13e-5f21-7021-9853-9e675bc03316"
+      },
+      "problem_id": "annals_improved_bounds_sunflower_lemma",
+      "production_metadata": {},
+      "result_id": "r2_bfd91299b81a681ff4aecca42e2afd6a39a9efd78018adaed9f8fd39f6cb0a7a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "607d32c5913eb89106a992e597bb7823acf4342c",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
