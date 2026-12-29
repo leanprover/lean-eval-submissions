@@ -569,6 +569,25 @@
         "ref": "98dc18d1b06c969e43e9f6827b8e8689b97fc712",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T18:12:50Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c2e3-06a1-7453-9064-21d35b7741d4"
+      },
+      "problem_id": "annals_viscosity_solutions",
+      "production_metadata": {},
+      "result_id": "r2_fc086b6e47b094613826f6f733f230ef7d58f2bb88119cb1448667e17caa0de0",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "09e9fe490474619b3409371ab72ae1765b01c528",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
