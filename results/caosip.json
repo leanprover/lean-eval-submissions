@@ -588,6 +588,25 @@
         "ref": "09e9fe490474619b3409371ab72ae1765b01c528",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T18:30:12Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c2f6-7349-7bd1-8314-f7098a302818"
+      },
+      "problem_id": "annals_wilkies_conjecture",
+      "production_metadata": {},
+      "result_id": "r2_0ac223b4459c243bec3518779e12b901d603793bb026d4615f5a5ee540c739ea",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "97e188971f3f51cf4077740acf79b20ed6c3f5e4",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
