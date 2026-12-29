@@ -759,6 +759,25 @@
         "ref": "fda4dd7a353628ba24bfb1a038eb72902032f4b2",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T21:41:21Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c3a6-8199-7a7e-abca-334b20a35bbe"
+      },
+      "problem_id": "green_tao",
+      "production_metadata": {},
+      "result_id": "r2_16b236eb3e405f22dd1477fb8c526b17779c9b8906e0246d176ce8dd2b6e89a7",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "473daa7685afff3e0f04b4fc1dab4ab312c6aa2b",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
