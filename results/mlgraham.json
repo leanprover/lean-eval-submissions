@@ -1238,6 +1238,25 @@
         "ref": "8826cd47e83ff57b2f4fe49dfcc41ca2c7d10afd",
         "repo": "mlgraham/lean-eval-billiards-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T09:48:06Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c124-d7f9-70e5-af82-be5c1632dd18"
+      },
+      "problem_id": "annals_torsion_free_abelian_borel_complete",
+      "production_metadata": {},
+      "result_id": "r2_dd99a6170193bc6c9f0e66fc7f395bac8c60944f1c8cd0d6e27fcc2d29f69804",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "7f17b62e97b512d04eb3bf54b59f4276019dea92",
+        "repo": "mlgraham/lean-eval-tfab-submission"
+      }
     }
   ],
   "schema_version": 2,
