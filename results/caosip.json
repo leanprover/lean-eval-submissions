@@ -284,6 +284,25 @@
         "ref": "eda9d2440f59d18a589808831299a0a0a12bcb82",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T12:45:36Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c1b2-79c9-7b3f-ab87-e51dee0f0ebb"
+      },
+      "problem_id": "annals_optimal_moebius",
+      "production_metadata": {},
+      "result_id": "r2_b8b37583258acda94053b104f791603e8866a49d6a4392033f28b626f7633c62",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "ccfa2f46c9b3b2725286a6c02f1fff26aaa1c294",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
