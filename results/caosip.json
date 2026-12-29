@@ -797,6 +797,25 @@
         "ref": "845260e2b75a34d1c427f3ac1f4a4e8ae34b6626",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T22:14:35Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c3c2-46f9-756e-a1b2-a6dc46176457"
+      },
+      "problem_id": "newlander_nirenberg",
+      "production_metadata": {},
+      "result_id": "r2_ef9dfc9e2a961035256283f26107d0ff15d6cbc7c614e05ec287ce27d7cdac3c",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "e01f61b53ddd8abfc0081a36ccc0a0bb04eb3501",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
