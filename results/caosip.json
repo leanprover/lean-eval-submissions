@@ -645,6 +645,25 @@
         "ref": "40583cfeaed592a3f1d8d090d5354ff913ab51e0",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T20:09:52Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c335-9b41-7964-80e4-907583b3022e"
+      },
+      "problem_id": "jacobian_challenge_alggeo",
+      "production_metadata": {},
+      "result_id": "r2_c2496715ec74e85bf0c6c1d52490a33903ca86caa58057188e869abbd8dfb2d1",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "1da73eccdb34ce1599994f2967df8554cb6b0222",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
