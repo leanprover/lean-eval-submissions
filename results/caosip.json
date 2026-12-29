@@ -892,6 +892,25 @@
         "ref": "fb6c0f216116a4498b245f3131322659fc40c2a8",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T23:10:15Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c3fc-8909-70bf-9c3a-960c4955d917"
+      },
+      "problem_id": "annals_flat_littlewood_poly",
+      "production_metadata": {},
+      "result_id": "r2_2f26d0cbac5c94bc481b571645211168323f2c99eb32d2f58e43a883166663e2",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "f20f8d01c6b0d8100407e54599b5377020f60376",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
