@@ -968,6 +968,25 @@
         "ref": "9c016880f77410522750d5d27826ef9579991468",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T23:52:32Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c426-0621-75cc-965f-9c1dc49a599d"
+      },
+      "problem_id": "hSpace_sphere_iff",
+      "production_metadata": {},
+      "result_id": "r2_655c72cf7de7eb8053a31e1aefa27fd9c264ddc896ac679ba5753c2ecd1f6693",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "e24e1df14759c78a7e0504a27ef30f228c9de100",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
