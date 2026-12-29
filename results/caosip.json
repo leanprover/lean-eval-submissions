@@ -303,6 +303,25 @@
         "ref": "ccfa2f46c9b3b2725286a6c02f1fff26aaa1c294",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T13:17:48Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c1c0-8389-7f13-b14b-9879b322a2f1"
+      },
+      "problem_id": "sphere_theorem_differentiable",
+      "production_metadata": {},
+      "result_id": "r2_c8195da170a4fbef240446a867caedc9ce84da6ad3d632718e3024c44dbe28f8",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "06ece680d37ed7b15a40a32ee466cabf172712aa",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
