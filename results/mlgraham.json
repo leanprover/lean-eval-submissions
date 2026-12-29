@@ -1219,6 +1219,25 @@
         "ref": "5bc5f4e24d69f38f1466db117aac374319a1ae0a",
         "repo": "mlgraham/lean-eval-suk-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T09:23:06Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c10c-5a71-778b-8580-a73762890a88"
+      },
+      "problem_id": "annals_birkhoff_poritsky_centrally_symmetric",
+      "production_metadata": {},
+      "result_id": "r2_16d72a02532a490545ecc47484de854eb454ee007d0c2aa795d387cc84380bb8",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "8826cd47e83ff57b2f4fe49dfcc41ca2c7d10afd",
+        "repo": "mlgraham/lean-eval-billiards-submission"
+      }
     }
   ],
   "schema_version": 2,
