@@ -740,6 +740,25 @@
         "ref": "0c8b52cd1e3163ba82a82b20957ee24a9383b54e",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T21:26:42Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c395-eb81-7d12-884e-e375b1924600"
+      },
+      "problem_id": "hilbert_smith_padic_dimension_three",
+      "production_metadata": {},
+      "result_id": "r2_d0553445df8d680ecb6ac5f58dc0ae626eab9ebd634c8df801fd5955ca1d700f",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "fda4dd7a353628ba24bfb1a038eb72902032f4b2",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
