@@ -911,6 +911,25 @@
         "ref": "f20f8d01c6b0d8100407e54599b5377020f60376",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T23:27:52Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c405-c839-7623-b264-6b9a8b12d31f"
+      },
+      "problem_id": "ckmrv_fourier_interpolation",
+      "production_metadata": {},
+      "result_id": "r2_2b31eb712993757bdf5dde7cdb8de305c8d0950ef900ac4ef8a229a8c69f2e0a",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "bd01d1d53c487fc3bdf856076f79ea373693ee4a",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
