@@ -531,6 +531,25 @@
         "ref": "705aaeadcbdf8badd4f80c07c5389b81ad12ce2f",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T17:20:12Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c2ad-6041-7880-8080-0a572906bcaa"
+      },
+      "problem_id": "linnik",
+      "production_metadata": {},
+      "result_id": "r2_9176d8bea82cbf2b48bf1b9745ee2b2b5725101784570d197a686c7cc3ce6677",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "63d8cc6216168326650a4c01f975bf1cd77cf698",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
