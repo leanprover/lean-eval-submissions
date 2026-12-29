@@ -816,6 +816,25 @@
         "ref": "e01f61b53ddd8abfc0081a36ccc0a0bb04eb3501",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T22:21:01Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c3cd-5319-75b4-b02d-2ce0adfbe1a3"
+      },
+      "problem_id": "pi6_sphere_three_mulEquiv_zmod_twelve",
+      "production_metadata": {},
+      "result_id": "r2_34b76cbe35062053a10e1a5a5cfe3ae9908de9c42179d1d210996fe7956b1a41",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "dc64e76f2443a83274177c5ee7d8575a651aeca6",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
