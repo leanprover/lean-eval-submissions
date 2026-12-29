@@ -322,6 +322,25 @@
         "ref": "06ece680d37ed7b15a40a32ee466cabf172712aa",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T13:23:09Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c1ca-c0a1-7b61-a5ee-1c2a77a715e8"
+      },
+      "problem_id": "klartag_packing",
+      "production_metadata": {},
+      "result_id": "r2_551d135db058cbea9fa5ac565521b4e840de0cbd812e4e352fc919c166bd3873",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "1c80c98e28e1e25dc2c2c2efa08809db9948932d",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
