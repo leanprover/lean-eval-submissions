@@ -1055,6 +1055,28 @@
         "ref": "8d1046cefc011857e5b046a4728d3f0b451dda1f",
         "repo": "Assistentus/lean-eval-solutions"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T13:09:44Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Q-Space (Lobachevsky.ai)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c1be-54f1-74a1-a50c-bfd0b61ec328"
+      },
+      "problem_id": "newlander_nirenberg",
+      "production_metadata": {
+        "harness": "Q-Space Proof Engine",
+        "human_involvement": "none"
+      },
+      "result_id": "r2_f400bd8573a99b94170a90dee899cfc5d5ae213591f229954fffa7b409b325ca",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "3d256ee78e8213daf7ea276d49790b6e0c8821f2",
+        "repo": "Assistentus/lean-eval-solutions"
+      }
     }
   ],
   "schema_version": 2,
