@@ -1143,6 +1143,25 @@
         "ref": "959ae813ea0208ef87cdcb77afb214ed3d31ab5f",
         "repo": "mlgraham/lean-eval-diamond-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T07:43:18Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c0b1-a3c9-71ef-b707-022cbe7a0ffc"
+      },
+      "problem_id": "clique_density",
+      "production_metadata": {},
+      "result_id": "r2_c917e983773e1c05fdf3a556a42485caa7111adff9277e02458a084ff82a5bbe",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "cd3d0301568ee1bf530c8ba44b8428c679f16319",
+        "repo": "mlgraham/lean-eval-clique-density-submission"
+      }
     }
   ],
   "schema_version": 2,
