@@ -208,6 +208,25 @@
         "ref": "607d32c5913eb89106a992e597bb7823acf4342c",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T11:54:21Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c140-4381-72e1-9108-f588cc293f13"
+      },
+      "problem_id": "annals_local_global_apollonian_circle_packings",
+      "production_metadata": {},
+      "result_id": "r2_8417c4666c58c96a307a7f1946b47c88b72f6cd6f2c8165ce35481773ae8e3af",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "3ae7478cef52b558e206471f4db7bbd279b11a11",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
