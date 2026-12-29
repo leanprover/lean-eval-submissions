@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "accepted_at": "2026-12-29T23:07:57Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "GPT-6.3 Astra",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c3fa-0099-7499-9ea2-2207daaf26a2"
+      },
+      "problem_id": "annals_unit_conjecture",
+      "production_metadata": {
+        "component_models": [
+          "GPT-6.3 Astra"
+        ],
+        "harness": "OpenAI Codex",
+        "human_involvement": "Research direction and authorization. Codex constructed and checked the proof.",
+        "notes": "Specialist Codex chats (Medium) developed the torsion, explicit inverse and nontriviality arguments using the statement and Gardam paper. Headquarters (Extra High) integrated the proof. Checked with the official Solution.lean and Lean 4.38.0-rc2, with a second build and axiom checks. No competitor solution used. Shared compute totals unavailable.",
+        "web_access": true
+      },
+      "result_id": "r2_f7637070501f0516592f9f41fcc3300773c63342b767acc323d437dcc451c7f0",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "0b42360e469a4e08f1dad7b403876c845e3787de",
+        "repo": "stefbuilds/olympus-leaneval-unit"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "user": "stefbuilds"
+}
