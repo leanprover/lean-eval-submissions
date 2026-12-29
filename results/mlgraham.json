@@ -1200,6 +1200,25 @@
         "ref": "349df62702ce258ebca820e425efcd270e04bf95",
         "repo": "mlgraham/lean-eval-ramsey-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T08:48:50Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c0ed-f149-7510-8507-99c4f726ccb6"
+      },
+      "problem_id": "suk_erdos_szekeres_convex_polygon",
+      "production_metadata": {},
+      "result_id": "r2_e29102727e912c00ee3048135581fd7847145f7911e0a8a7643980cf16c1c0a4",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "5bc5f4e24d69f38f1466db117aac374319a1ae0a",
+        "repo": "mlgraham/lean-eval-suk-submission"
+      }
     }
   ],
   "schema_version": 2,
