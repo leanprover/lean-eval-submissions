@@ -1181,6 +1181,25 @@
         "ref": "7e19adfa7113250fd881ef2f4747a5a25ba1c83a",
         "repo": "mlgraham/lean-eval-beke-janzer-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T08:38:31Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c0e4-8339-753a-ad43-d21dd2440eb8"
+      },
+      "problem_id": "off_diagonal_ramsey_lower_bound",
+      "production_metadata": {},
+      "result_id": "r2_edef81432124c3aeee659c51f0b302182cd6d0bb2fd42f80926c4ae6b41a7f17",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "349df62702ce258ebca820e425efcd270e04bf95",
+        "repo": "mlgraham/lean-eval-ramsey-submission"
+      }
     }
   ],
   "schema_version": 2,
