@@ -265,6 +265,25 @@
         "ref": "a5d5d61ccb0b3c4837e0343acec29a28eef8caa5",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T12:35:30Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c18e-f7f1-752c-b576-d0d4af42daba"
+      },
+      "problem_id": "milnor_exotic_sphere_seven",
+      "production_metadata": {},
+      "result_id": "r2_394877756c3c28ce7e018c2a4d70d4278eb541df1a327695732b18a8a8c2c41b",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "eda9d2440f59d18a589808831299a0a0a12bcb82",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
