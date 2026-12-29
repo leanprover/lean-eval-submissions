@@ -721,6 +721,25 @@
         "ref": "5b5800ff3cef682ca905a848c84cef9451b359c2",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T21:11:59Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c396-3d89-7480-a607-b39efd8d6b22"
+      },
+      "problem_id": "uniformization",
+      "production_metadata": {},
+      "result_id": "r2_ca23f615d25453a38a1078b33ad983fd4ffb7d144a929f71390eb8cf876e153b",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "0c8b52cd1e3163ba82a82b20957ee24a9383b54e",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
