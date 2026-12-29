@@ -360,6 +360,25 @@
         "ref": "29e22a3542c1cdfb05f5b5cf9648ff7c8cca3435",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T13:58:55Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c1f7-8979-7b7c-a412-336640a957b4"
+      },
+      "problem_id": "friedlander_iwaniec",
+      "production_metadata": {},
+      "result_id": "r2_4885e155ab9ff54b335b27aa10550740bcf5b726e8f905251fd7bb45cf69692c",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "1dc573df25379ce81a4b9fc1fc558477283b6915",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
