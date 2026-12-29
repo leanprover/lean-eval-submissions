@@ -455,6 +455,25 @@
         "ref": "3b57be4f77076728d64d8cadb49228907ef915fb",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T15:38:36Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c258-d7a1-79b4-8e8c-15f715236dd0"
+      },
+      "problem_id": "annals_bose_gases",
+      "production_metadata": {},
+      "result_id": "r2_9f48f1edd8b18aea524eaea9e4a8ef23338ea4efb246e80d12a8d529039841ac",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "c406e8a932a3373b04f08061ccc604999823ef52",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
