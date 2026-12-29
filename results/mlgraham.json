@@ -1162,6 +1162,25 @@
         "ref": "cd3d0301568ee1bf530c8ba44b8428c679f16319",
         "repo": "mlgraham/lean-eval-clique-density-submission"
       }
+    },
+    {
+      "accepted_at": "2026-12-29T08:01:52Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "github.com/mlgraham (various models)",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c0c3-c469-7e71-9776-6dbf05aad7c0"
+      },
+      "problem_id": "beke_janzer_odd_cycles",
+      "production_metadata": {},
+      "result_id": "r2_443ecf36b56d2db1a63915601c8fd93ccb2d2408489a8da3d59d9e74390a90f1",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "7e19adfa7113250fd881ef2f4747a5a25ba1c83a",
+        "repo": "mlgraham/lean-eval-beke-janzer-submission"
+      }
     }
   ],
   "schema_version": 2,
