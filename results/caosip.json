@@ -1291,6 +1291,25 @@
         "ref": "24985c743fa3c37873a7ce2df0122a0523d664e4",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T09:11:42Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c626-5a61-76a6-ab61-c2ce7a10a6f8"
+      },
+      "problem_id": "sphere_theorem_topological",
+      "production_metadata": {},
+      "result_id": "r2_dba9b91fdc23e506bf9bbebbcf9d97577a250cb57bf397e007afee8154fb791d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "1c4f2ce2e18ad20f5da0f39cc4043633e3d858b1",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
