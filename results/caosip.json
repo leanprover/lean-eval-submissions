@@ -1120,6 +1120,25 @@
         "ref": "b73a3d41891c994442ff6284c7463996b3b2b9e7",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T01:53:24Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c494-4c99-7a82-8471-43f23748c2df"
+      },
+      "problem_id": "whitney_embedding",
+      "production_metadata": {},
+      "result_id": "r2_5cf0cefa5cedf21514c47dcedac9bf6aecf61e93f26a1758df2ed29952f4e1c0",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "29ac08c54624a5340b271b1a8f0295a7f922925c",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
