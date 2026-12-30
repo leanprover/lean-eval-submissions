@@ -1044,6 +1044,25 @@
         "ref": "02ca50e0bb29d8eff4a3b84cc8e5dc1cc52f155c",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T00:52:06Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c45c-ba09-7217-9a06-7b4485c7d587"
+      },
+      "problem_id": "mandelbrot_boundary_dimh",
+      "production_metadata": {},
+      "result_id": "r2_817ea3f9e7cef650a7f708674854d391d5620a9b40d41b7ebf32b2c4c678bfeb",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "cc9d6e672c30e54d99291161cecdfecd225b1016",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
