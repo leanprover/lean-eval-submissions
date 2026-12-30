@@ -1025,6 +1025,25 @@
         "ref": "bb666f979b2757f793ac225bb13f2d2733b0006a",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T00:37:20Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c44e-c7b9-7b92-9aeb-a7ace4695a3d"
+      },
+      "problem_id": "mostow_rigidity",
+      "production_metadata": {},
+      "result_id": "r2_16ffd87fd437ef85920e5eb537e5803da6a818ef4bf1d1538dc996c3539a9c2d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "02ca50e0bb29d8eff4a3b84cc8e5dc1cc52f155c",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
