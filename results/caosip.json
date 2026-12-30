@@ -1101,6 +1101,25 @@
         "ref": "462406d7e222aa5026555820b17ab52ac52659db",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T01:28:00Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c47b-5211-7e08-9e67-cbda8780f20e"
+      },
+      "problem_id": "bakerWustholz_linearForms_logs",
+      "production_metadata": {},
+      "result_id": "r2_d38d9e0858855045a04de9e5c516574141089e1bc7956c956ff414aa735bf0f9",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "b73a3d41891c994442ff6284c7463996b3b2b9e7",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
