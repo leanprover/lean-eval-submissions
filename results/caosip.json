@@ -1082,6 +1082,25 @@
         "ref": "4307f7946df37961e13c5f515023f349f18a56a6",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T01:17:22Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c473-dfd1-742b-b974-bbac589bda8c"
+      },
+      "problem_id": "poincare_high_dim_topological",
+      "production_metadata": {},
+      "result_id": "r2_6c5ddc09d4a7b30c3dc09a1d07a9e105136da2c413416d61e526ca94d5137595",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "462406d7e222aa5026555820b17ab52ac52659db",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
