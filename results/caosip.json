@@ -1158,6 +1158,25 @@
         "ref": "2532392222367a36a8e2f6a8fa61b9a657de0b8e",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T04:15:49Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c512-8901-7d89-85fb-76864ef73205"
+      },
+      "problem_id": "annals_finite_time_singularity",
+      "production_metadata": {},
+      "result_id": "r2_cda84d1658d9f6c93d7472081971c9a9f9fb847118e47972e8299b0d07b35f9d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "596479ef8d451e01accac29ecaf3388c2c8d8265",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
