@@ -1063,6 +1063,25 @@
         "ref": "cc9d6e672c30e54d99291161cecdfecd225b1016",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T00:58:24Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c463-2e61-72b4-a7b0-bc22d2c09348"
+      },
+      "problem_id": "einsiedler_katok_lindenstrauss",
+      "production_metadata": {},
+      "result_id": "r2_80bced61cd27bdd1e81bf0b94888ee7064a68603532ec11a26004e5fca0d5e47",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "4307f7946df37961e13c5f515023f349f18a56a6",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
