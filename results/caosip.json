@@ -1215,6 +1215,25 @@
         "ref": "f577180bbb6022da8f537fb5fc32f78e36fd90b9",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T05:27:18Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c553-fed1-7ff6-bef8-fb554d4ceb79"
+      },
+      "problem_id": "riemann_hypothesis_iff_lagarias_elementary_criterion",
+      "production_metadata": {},
+      "result_id": "r2_6c5f467c447593b15adb7358500bba7d8fd9429c2c6b2e331d812532a4cc4464",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "03799612448cf25fd00c8be19bf47a9d7a391206",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
