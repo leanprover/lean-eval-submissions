@@ -2146,6 +2146,29 @@
         "ref": "a7cc8fc0d0d3f169ccc12c073af4b1366bccd1ad",
         "repo": "ma4ypic4y/lean-eval-top1"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T07:53:25Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "GenProof",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c5b0-1121-7b80-b163-3f1f37574bb6"
+      },
+      "problem_id": "four_manifold_not_smooth",
+      "production_metadata": {
+        "credit_identity": "GenProof",
+        "harness": "Visual Proofs",
+        "notes": "The proof constructs a non-smoothable topological four-manifold using the E8 plumbing. It includes adapted code from TauCetiProject/TauCeti (147373006159) and openai/math (0364b3e06d1c), both under Apache 2.0."
+      },
+      "result_id": "r2_27e46d526ee738b94c9f173d920c2a2d79eab214521c28218a4acc79b38f6581",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "27626e91804f55fe4519eedf1dd025a69579f4e6",
+        "repo": "ma4ypic4y/lean-eval-top1"
+      }
     }
   ],
   "schema_version": 2,
