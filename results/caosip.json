@@ -1272,6 +1272,25 @@
         "ref": "d5a49557bde78e5a88c1fa141f1e1e5edfd69dc4",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T07:21:47Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c5b6-3371-7f7b-9969-40ed426c0e5b"
+      },
+      "problem_id": "chen_theorem",
+      "production_metadata": {},
+      "result_id": "r2_624362f1b05a3debe8415732d4c6ed3d0c9c698fc5da9388f44d46d64a35c905",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "24985c743fa3c37873a7ce2df0122a0523d664e4",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
