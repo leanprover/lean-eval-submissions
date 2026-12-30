@@ -1139,6 +1139,25 @@
         "ref": "29ac08c54624a5340b271b1a8f0295a7f922925c",
         "repo": "project-numina/numina-fuse-leaneval"
       }
+    },
+    {
+      "accepted_at": "2026-12-30T03:48:10Z",
+      "benchmark_commit": "fb5ae9b40f05864e7370c01a98b8d2cdc3ac8122",
+      "declared_model": "Numina Fuse",
+      "intake": {
+        "kind": "server",
+        "submission_id": "01a2c487-5831-7bdb-a187-fd1c004f12ca"
+      },
+      "problem_id": "zhang_bounded_prime_gaps",
+      "production_metadata": {},
+      "result_id": "r2_9aeb52886ffb3758ebe4ae66c047c4c04633c500897f0244d88d6d60d7d6417d",
+      "statement_revision": 1,
+      "submission": {
+        "kind": "github_repo",
+        "public": false,
+        "ref": "2532392222367a36a8e2f6a8fa61b9a657de0b8e",
+        "repo": "project-numina/numina-fuse-leaneval"
+      }
     }
   ],
   "schema_version": 2,
