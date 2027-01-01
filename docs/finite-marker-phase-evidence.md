@@ -58,6 +58,17 @@ source field list is exported. Unknown codes remain unclassified. The journal
 has at most20 events and8192 encoded bytes; the public report has a16384-byte cap.
 The client checks the event sequence and independently rederives outcomes.
 
+A stop before the journal claim records one `pre_marker_failure`: a fixed stage
+(`health`, `start_window`, `marker_preparation`, `oidc_mint`, `proof`, `status`) and
+category (transport, unavailable, HTTP status, oversized, malformed JSON, invalid,
+unprepared or mismatched journal, expired, refusal). It adds only the integer HTTP
+status, the response byte length, a Worker error code from a closed set, an exact
+`marker_failed` reason literal, and the names of fixed journal fields that differ.
+Unknown reasons and all response text, including a provider error page, are never
+exported.
+Health is `unavailable` only for the shared helper's transient statuses (429, 500,
+502-504); other non-200 health responses are `refused`.
+
 `started` records the application boundary immediately before the SDK call; it
 does not prove that the provider admitted the request. No SDK lifecycle hooks,
 transport changes or explicit configure calls are added. Intended startup

@@ -22,6 +22,7 @@ import time
 SPEC = importlib.util.spec_from_file_location("fixed_marker_campaign", pathlib.Path(__file__).with_name("check.py"))
 campaign = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(campaign)
+from reserve_historical_public_cleanup import ReservationError  # noqa: E402  (path set by check.py)
 ROOT = campaign.ROOT
 WORKFLOW = ".github/workflows/public-marker-phase-staging.yml"
 SERVICE = "lean-eval-public-guard-a-match"
@@ -31,6 +32,18 @@ OPERATIONS = ("sandbox_handle", "write_ciphertext", "write_identity", "write_exp
 CODES = {"CONTAINER_UNAVAILABLE", "OPERATION_INTERRUPTED", "RPC_TRANSPORT_ERROR", "INTERNAL_ERROR", "PROCESS_READY_TIMEOUT", "SERVICE_NOT_RESPONDING", "unclassified"}
 STATES = {"prepared", "active", "terminal", "fenced", "expired"}
 OUTCOMES = {"not_attempted", "pending", "succeeded", "failed"}
+# Source-free classification of a stop before the journal claim. Fixed enums only.
+PRE_MARKER_STAGES = ("health", "start_window", "marker_preparation", "oidc_mint", "proof", "status")
+PRE_MARKER_CATEGORIES = {"transport", "unavailable", "http_status", "oversized", "malformed_json", "journal_invalid",
+                         "journal_not_prepared", "journal_mismatch", "expired", "refused"}
+WORKER_ERRORS = {"unauthorized", "marker_failed", "not_found", "invalid_request", "staging_acceptance_disabled",
+                 "replay_disabled", "historical_public_replay_disabled"}
+# Exact reason literals the Worker can attach to marker_failed; anything else is omitted.
+WORKER_REASONS = {"evidence_incomplete", "input_transfer_failed", "command_rpc_failed", "command_failed",
+                  "command_output_invalid", "sandbox_destroy_failed", "unexpected_failure"}
+MAX_PHASE_RESPONSE_BYTES = 16384
+JOURNAL_FIELDS = ("schema_version", "binding", "start_before", "retain_until", "state", "claimed", "events",
+                  "operation_outcome", "destruction_outcome")
 
 
 def require(condition):
@@ -191,18 +204,82 @@ def token(timeout=30):
     response = campaign.diagnostic_request("GET", os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=lean-eval-replay-staging",
         {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}, None, timeout, None, "oidc_mint")
     require(response.status == 200)
-    value = json.loads(response.body)["value"]
+    value = parse_json(response.body)["value"]
     require(isinstance(value, str) and 0 < len(value) <= 8192)
     return value
 
 
-def post(path, body, credential, timeout=5, checkpoint=None):
+def post_raw(path, body, credential, timeout=5, checkpoint=None):
+    # The size limit is enforced by callers, so an oversized error page can be classified.
     require(path in {"", "/phase-proof", "/phase-status", "/phase-fence"})
     response = campaign.diagnostic_request("POST", f"https://{SERVICE}.lean-eval.workers.dev/api/v1/staging-acceptance" + path,
         {"Authorization": "Bearer " + credential, "Content-Type": "application/json"},
         canonical(body).encode(), timeout, checkpoint, "endpoint_request")
-    require(len(response.body) <= 16384)
-    return response.status, json.loads(response.body)
+    return response.status, response.body
+
+
+def post(path, body, credential, timeout=5, checkpoint=None):
+    status, raw = post_raw(path, body, credential, timeout, checkpoint)
+    require(len(raw) <= MAX_PHASE_RESPONSE_BYTES)
+    return status, json.loads(raw)
+
+
+def parse_json(raw):
+    try:
+        return json.loads(raw)
+    except RecursionError:
+        raise ValueError("finite marker refused") from None
+
+
+def worker_refusal(raw):
+    # Keep only closed Worker error and reason literals and the byte length; never text.
+    try:
+        value = parse_json(raw)
+    except ValueError:
+        return {"worker_body": "non_json", "body_bytes": len(raw)}
+    error = value.get("error") if isinstance(value, dict) else None
+    if not isinstance(value, dict) or not set(value) <= {"error", "reason"} or not isinstance(error, str) or error not in WORKER_ERRORS:
+        return {"worker_body": "json_other", "body_bytes": len(raw)}
+    result = {"worker_body": "worker_error", "worker_error": error, "body_bytes": len(raw)}
+    reason = value.get("reason")
+    if error == "marker_failed" and isinstance(reason, str) and reason in WORKER_REASONS:
+        result["worker_reason"] = reason
+    return result
+
+
+def stop_before_marker(stage, category, **fields):
+    require(stage in PRE_MARKER_STAGES and category in PRE_MARKER_CATEGORIES)
+    failure = {"stage": stage, "category": category, **fields}
+    status = failure.get("http_status")
+    require(status is None or type(status) is int and 100 <= status <= 599)
+    update_report(pre_marker_failure=failure)
+    raise ValueError("finite marker refused")
+
+
+def phase_request(stage, path, request, credential):
+    try:
+        status, raw = post_raw(path, request, credential)
+    except ReservationError:
+        stop_before_marker(stage, "oversized")  # above the shared reader's closed limit
+    except (campaign.TransportError, http.client.HTTPException):
+        stop_before_marker(stage, "transport")
+    if len(raw) > MAX_PHASE_RESPONSE_BYTES:
+        stop_before_marker(stage, "oversized", http_status=status, body_bytes=len(raw))
+    if status != 200:
+        stop_before_marker(stage, "http_status", http_status=status, **worker_refusal(raw))
+    try:
+        return parse_json(raw)
+    except ValueError:
+        stop_before_marker(stage, "malformed_json", http_status=status, body_bytes=len(raw))
+
+
+def checked_journal(stage, value, expected):
+    try:
+        return safe_journal(value, expected)
+    except (ValueError, KeyError, TypeError):
+        fields = sorted(value.get("journal", {})) if isinstance(value, dict) and isinstance(value.get("journal"), dict) else []
+        stop_before_marker(stage, "journal_invalid", journal_fields=[key for key in fields if key in JOURNAL_FIELDS],
+                           unexpected_journal_fields=sum(1 for key in fields if key not in JOURNAL_FIELDS))
 
 
 def observed_runtime(value):
@@ -245,22 +322,42 @@ def run(directory):
     execution_environment()
     receipt, config = campaign.load(directory / "receipt.json"), campaign.load(directory / "config.json")
     require(receipt.get("created") is True and all(receipt.get(key) for key in ("worker_version", "namespaces", "health", "application_id")))
-    campaign.endpoint_health(f"https://{SERVICE}.lean-eval.workers.dev", receipt)
+    try:
+        campaign.endpoint_health(f"https://{SERVICE}.lean-eval.workers.dev", receipt)
+    except campaign.TransientRpcError:
+        stop_before_marker("health", "unavailable")  # 429/5xx health response
+    except ReservationError:
+        stop_before_marker("health", "oversized")
+    except (campaign.TransportError, http.client.HTTPException):
+        stop_before_marker("health", "transport")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        # Includes non-200 statuses the shared helper does not treat as transient.
+        stop_before_marker("health", "refused")
     scope = json.loads(config["vars"]["MARKER_PHASE_SCOPE"])
-    require(int(time.time() * 1000) < scope["start_before"])
-    observation = marker_body(directory)
+    if not int(time.time() * 1000) < scope["start_before"]:
+        stop_before_marker("start_window", "expired")
+    try:
+        observation = marker_body(directory)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        stop_before_marker("marker_preparation", "refused")
     expected = binding(scope, receipt["worker_version"], observation)
     write(directory / "binding.json", expected)
     update_report(binding=expected)
-    credential = token()
+    try:
+        credential = token()
+    except (campaign.TransportError, http.client.HTTPException):
+        stop_before_marker("oidc_mint", "transport")
+    except (ValueError, KeyError, TypeError):
+        stop_before_marker("oidc_mint", "refused")
     request = {"request_commitment": expected["request_commitment"], "schema_version": 1}
     try:
-        status, value = post("/phase-proof", request, credential)
-        require(status == 200)
-        proof = safe_journal(value, expected)
-        require(proof["state"] == "prepared" and not proof["claimed"] and not proof["events"])
-        status, value = post("/phase-status", request, credential)
-        require(status == 200 and safe_journal(value, expected) == proof)
+        proof = checked_journal("proof", phase_request("proof", "/phase-proof", request, credential), expected)
+        if not (proof["state"] == "prepared" and not proof["claimed"] and not proof["events"]):
+            stop_before_marker("proof", "journal_not_prepared", journal_state=proof["state"])
+        status_journal = checked_journal("status", phase_request("status", "/phase-status", request, credential), expected)
+        if status_journal != proof:
+            stop_before_marker("status", "journal_mismatch",
+                               differing_fields=[key for key in JOURNAL_FIELDS if status_journal.get(key) != proof.get(key)])
         update_report(phase_capture_proven=True, journal=proof)
         receipt.update(safe_to_delete=False, phase="runtime-observation", outcome="incomplete")
         write(directory / "receipt.json", receipt)
