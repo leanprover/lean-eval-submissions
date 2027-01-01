@@ -12,6 +12,7 @@ import {
   GitHubStateRepository,
   ResultIdentityCollisionError,
   StateEventConflictError,
+  StateLineageError,
   StateUpdateOutcomeUnknownError,
 } from "../src/github-state";
 import { modelAliasKey, modelIdentityId, type ModelIdentityView } from "../src/model-identity";
@@ -2548,7 +2549,7 @@ describe("atomic Git State append", () => {
     expect(JSON.parse(updateRequestBody)).toEqual({ sha: NEW_COMMIT, force: false });
   });
 
-  it("publishes a bound event only at the exact expected State head", async () => {
+  it("publishes a bound event at the bound State head without a lineage lookup", async () => {
     const fetcher = sequence([
       json({ object: { sha: HEAD } }),
       json({ tree: { sha: TREE } }),
@@ -2557,22 +2558,93 @@ describe("atomic Git State append", () => {
       json({ sha: NEW_COMMIT }, 201),
       json({ object: { sha: NEW_COMMIT } }),
     ]);
-    await expect(repository(fetcher).appendEventAtHead(EVENT, HEAD)).resolves.toEqual({
+    await expect(repository(fetcher).appendEventDescendingFrom(EVENT, HEAD)).resolves.toEqual({
       commit: NEW_COMMIT,
       created: true,
       path: `events/01/${EVENT.event_id}.json`,
     });
+    expect(fetcher).toHaveBeenCalledTimes(6);
   });
 
-  it("rejects a bound event when State moved before its first append", async () => {
+  it("publishes a bound event on a fast-forward descendant of the bound head", async () => {
+    const bound = "9".repeat(40);
     const fetcher = sequence([
       json({ object: { sha: HEAD } }),
       json({ tree: { sha: TREE } }),
       new Response(null, { status: 404 }),
+      json({ status: "ahead", merge_base_commit: { sha: bound } }),
+      json({ sha: NEW_TREE }, 201),
+      json({ sha: NEW_COMMIT }, 201),
+      json({ object: { sha: NEW_COMMIT } }),
     ]);
-    await expect(repository(fetcher).appendEventAtHead(EVENT, "9".repeat(40)))
-      .rejects.toBeInstanceOf(GitHubStateError);
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    await expect(repository(fetcher).appendEventDescendingFrom(EVENT, bound)).resolves.toEqual({
+      commit: NEW_COMMIT,
+      created: true,
+      path: `events/01/${EVENT.event_id}.json`,
+    });
+    expect(fetchUrl(fetcher.mock.calls[3]?.[0] ?? "")).toContain(`/compare/${bound}...${HEAD}`);
+    const commitRequestBody = fetcher.mock.calls[5]?.[1]?.body;
+    if (typeof commitRequestBody !== "string") throw new TypeError("commit body was not text");
+    expect((JSON.parse(commitRequestBody) as { parents: string[] }).parents).toEqual([HEAD]);
+  });
+
+  it("rejects a bound event when State provably does not descend from the binding", async () => {
+    for (const comparison of [
+      json({ status: "diverged", merge_base_commit: { sha: "8".repeat(40) } }),
+      json({ status: "ahead", merge_base_commit: { sha: "8".repeat(40) } }),
+    ]) {
+      const fetcher = sequence([
+        json({ object: { sha: HEAD } }),
+        json({ tree: { sha: TREE } }),
+        new Response(null, { status: 404 }),
+        comparison,
+      ]);
+      await expect(repository(fetcher).appendEventDescendingFrom(EVENT, "9".repeat(40)))
+        .rejects.toBeInstanceOf(StateLineageError);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it("keeps inconclusive lineage evidence retryable without writing", async () => {
+    for (const comparison of [
+      new Response(null, { status: 404 }),
+      json({ status: "behind", merge_base_commit: { sha: HEAD } }),
+      json({ status: "identical", merge_base_commit: { sha: HEAD } }),
+    ]) {
+      const fetcher = sequence([
+        json({ object: { sha: HEAD } }),
+        json({ tree: { sha: TREE } }),
+        new Response(null, { status: 404 }),
+        comparison,
+      ]);
+      await expect(repository(fetcher).appendEventDescendingFrom(EVENT, "9".repeat(40)))
+        .rejects.toBeInstanceOf(GitHubStateError);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it("checks lineage before reporting an already consumed bound event", async () => {
+    const bound = "9".repeat(40);
+    const diverged = sequence([
+      json({ object: { sha: HEAD } }),
+      json({ tree: { sha: TREE } }),
+      contents(EVENT),
+      json({ status: "diverged", merge_base_commit: { sha: "8".repeat(40) } }),
+    ]);
+    await expect(repository(diverged).appendEventDescendingFrom(EVENT, bound))
+      .rejects.toBeInstanceOf(StateLineageError);
+
+    const descendant = sequence([
+      json({ object: { sha: HEAD } }),
+      json({ tree: { sha: TREE } }),
+      contents(EVENT),
+      json({ status: "ahead", merge_base_commit: { sha: bound } }),
+    ]);
+    await expect(repository(descendant).appendEventDescendingFrom(EVENT, bound)).resolves.toEqual({
+      commit: HEAD,
+      created: false,
+      path: `events/01/${EVENT.event_id}.json`,
+    });
   });
 
   it("recovers a bound append after a collision committed the exact event", async () => {
@@ -2587,12 +2659,38 @@ describe("atomic Git State append", () => {
       json({ object: { sha: movedHead } }),
       json({ tree: { sha: "6".repeat(40) } }),
       contents(EVENT),
+      json({ status: "ahead", merge_base_commit: { sha: HEAD } }),
     ]);
-    await expect(repository(fetcher).appendEventAtHead(EVENT, HEAD)).resolves.toEqual({
+    await expect(repository(fetcher).appendEventDescendingFrom(EVENT, HEAD)).resolves.toEqual({
       commit: movedHead,
       created: false,
       path: `events/01/${EVENT.event_id}.json`,
     });
+  });
+
+  it("rechecks lineage on the moved head after a bound append collision", async () => {
+    const movedHead = "5".repeat(40);
+    const fetcher = sequence([
+      json({ object: { sha: HEAD } }),
+      json({ tree: { sha: TREE } }),
+      new Response(null, { status: 404 }),
+      json({ sha: NEW_TREE }, 201),
+      json({ sha: NEW_COMMIT }, 201),
+      json({ message: "conflict" }, 409),
+      json({ object: { sha: movedHead } }),
+      json({ tree: { sha: "6".repeat(40) } }),
+      new Response(null, { status: 404 }),
+      json({ status: "ahead", merge_base_commit: { sha: HEAD } }),
+      json({ sha: NEW_TREE }, 201),
+      json({ sha: NEW_COMMIT }, 201),
+      json({ object: { sha: NEW_COMMIT } }),
+    ]);
+    await expect(repository(fetcher).appendEventDescendingFrom(EVENT, HEAD)).resolves.toEqual({
+      commit: NEW_COMMIT,
+      created: true,
+      path: `events/01/${EVENT.event_id}.json`,
+    });
+    expect(fetchUrl(fetcher.mock.calls[9]?.[0] ?? "")).toContain(`/compare/${HEAD}...${movedHead}`);
   });
 
   it("atomically appends lifecycle events with the matching lifecycle-aware submission view", async () => {

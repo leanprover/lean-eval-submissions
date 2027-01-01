@@ -371,6 +371,14 @@ export class StateUpdateOutcomeUnknownError extends Error {
   }
 }
 
+/** The bound State commit is not an ancestor of the current protected head. */
+export class StateLineageError extends Error {
+  constructor() {
+    super("current State head does not descend from the bound commit");
+    this.name = "StateLineageError";
+  }
+}
+
 export class StateEventConflictError extends Error {
   constructor(path: string) {
     super(`immutable State event already exists at ${path}`);
@@ -1043,6 +1051,29 @@ async function isCommitReachable(
     (data.status === "ahead" || data.status === "identical") &&
     nested(data, ["merge_base_commit", "sha"]) === commit
   );
+}
+
+/**
+ * Require `head` to be `bound` or a fast-forward descendant of it. A proven
+ * divergence is final; missing or inconclusive comparison evidence (for
+ * example a lagging replica) stays retryable and never authorizes a write.
+ */
+async function assertDescendsFrom(
+  config: GitHubStateConfig,
+  fetcher: GitHubFetch,
+  bound: string,
+  head: string,
+): Promise<void> {
+  if (head === bound) return;
+  const comparison = await jsonCall(config, fetcher, `/compare/${bound}...${head}`);
+  if (comparison === null) {
+    throw new GitHubStateError(503, "bound State comparison was unavailable");
+  }
+  const data = object(comparison, "bound State comparison");
+  const mergeBase = nested(data, ["merge_base_commit", "sha"]);
+  if (data.status === "ahead" && mergeBase === bound) return;
+  if (data.status === "diverged" || data.status === "ahead") throw new StateLineageError();
+  throw new GitHubStateError(503, "bound State comparison was not conclusive");
 }
 
 async function updateReference(
@@ -4968,12 +4999,17 @@ export class GitHubStateRepository {
     return { commit: outcome.commit, path, created: outcome.created };
   }
 
-  async appendEventAtHead(
+  /**
+   * Append one event on a head that is the bound commit or a fast-forward
+   * descendant of it. Ordinary State writers may advance the branch after the
+   * binding; a rewritten, diverged, or unknown lineage fails closed.
+   */
+  async appendEventDescendingFrom(
     event: WritableStateEvent,
-    expectedHead: string,
+    boundCommit: string,
   ): Promise<{ commit: string; path: string; created: boolean }> {
     validateStateEvent(event);
-    if (!SHA.test(expectedHead)) throw new TypeError("expected State head must be a commit SHA");
+    if (!SHA.test(boundCommit)) throw new TypeError("bound State commit must be a commit SHA");
     const path = stateEventPath(event);
     for (let attempt = 0; attempt <= MAX_WRITE_ATTEMPTS; attempt += 1) {
       const snapshot = await branchSnapshot(this.#config, this.#fetcher);
@@ -4987,11 +5023,10 @@ export class GitHubStateRepository {
         if (canonicalJson(existing.value) !== canonicalJson(event)) {
           throw new StateEventConflictError(path);
         }
+        await assertDescendsFrom(this.#config, this.#fetcher, boundCommit, snapshot.headSha);
         return { commit: snapshot.headSha, path, created: false };
       }
-      if (snapshot.headSha !== expectedHead) {
-        throw new GitHubStateError(409, "State moved before the bound event append");
-      }
+      await assertDescendsFrom(this.#config, this.#fetcher, boundCommit, snapshot.headSha);
       const commit = await createCommit(this.#config, this.#fetcher, snapshot, [event]);
       if ((await updateReference(this.#config, this.#fetcher, commit)) === "applied") {
         return { commit, path, created: true };

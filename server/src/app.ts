@@ -74,6 +74,7 @@ import {
   ResultIdentityCollisionError,
   ResultOwnerStateError,
   StateEventConflictError,
+  StateLineageError,
   StateUpdateOutcomeUnknownError,
 } from "./github-state";
 import {
@@ -234,9 +235,9 @@ export type StateAccess = Readonly<{
   assertResultOwnerContract(): Promise<string>;
   readResultAmendmentForMaintainer(resultId: string): Promise<ResultAmendmentView>;
   appendEvent(event: WritableStateEvent): Promise<{ commit?: string; created: boolean }>;
-  appendEventAtHead?(
+  appendEventDescendingFrom?(
     event: WritableStateEvent,
-    expectedHead: string,
+    boundCommit: string,
   ): Promise<{ commit: string; created: boolean }>;
   appendSubmissionLifecycle(
     events: readonly WritableSubmissionLifecycleEvent[],
@@ -997,8 +998,27 @@ async function intakeLeaseSmoke(
   if (!exact || !env.INTAKE_LEASE_NONCE_DIGEST || !(await equalSecret(digest, env.INTAKE_LEASE_NONCE_DIGEST))) {
     return json({ error: "lease_binding_mismatch" }, 409);
   }
-  const ledger = state(env, dependencies);
-  if (!ledger.appendEventAtHead) throw new GitHubStateError(503, "bound State append unavailable");
+  // The smoke is idempotent, so a GitHub transport failure (timeout or lost
+  // connection, before or while reading the body) is reported as the closed
+  // retryable State response. Bodies are buffered so later parsing of a
+  // complete but malformed body still fails as before.
+  const baseFetch = dependencies.stateFetch ?? timedGitHubFetch;
+  const ledger = state(env, dependencies, async (input, init) => {
+    try {
+      const response = await baseFetch(input, init);
+      const body = await response.arrayBuffer();
+      return new Response(body.byteLength === 0 ? null : body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    } catch {
+      throw new GitHubStateError(503, "State transport unavailable");
+    }
+  });
+  if (!ledger.appendEventDescendingFrom) {
+    throw new GitHubStateError(503, "bound State append unavailable");
+  }
   const event = await nonceEvent(
     body.event_id,
     body.nonce,
@@ -1009,7 +1029,13 @@ async function intakeLeaseSmoke(
   if (!currentIntake(env, dependencies).effective) {
     return json({ error: "lease_not_effective" }, 409);
   }
-  const outcome = await ledger.appendEventAtHead(event, body.state_commit);
+  let outcome: { commit: string; created: boolean };
+  try {
+    outcome = await ledger.appendEventDescendingFrom(event, body.state_commit);
+  } catch (error) {
+    if (error instanceof StateLineageError) return json({ error: "state_lineage_mismatch" }, 409);
+    throw error;
+  }
   return json({
     status: outcome.created ? "lease_smoke_consumed" : "lease_smoke_already_consumed",
     environment: "production",
